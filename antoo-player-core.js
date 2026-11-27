@@ -42,7 +42,14 @@
   const SUBTITLE_THEMES = Object.freeze([
     { id: 'shadow', label: 'Texto con sombra' },
     { id: 'box', label: 'Fondo semitransparente' },
+    { id: 'outline', label: 'Borde negro cinematográfico' },
     { id: 'contrast', label: 'Alto contraste (amarillo)' }
+  ]);
+
+  const SUBTITLE_POSITIONS = Object.freeze([
+    { id: 'bottom', label: 'Abajo' },
+    { id: 'raised', label: 'Elevado' },
+    { id: 'high', label: 'Alto' }
   ]);
 
   function extractExtension(media) {
@@ -67,10 +74,15 @@
     const maxTouch = Number(nav.maxTouchPoints || 0);
     const isIOS = /iPad|iPhone|iPod/i.test(ua) || (/Macintosh/i.test(ua) && maxTouch > 1);
     const isAndroid = /Android/i.test(ua);
+    const isTablet = /iPad|Tablet|PlayBook|Silk|Kindle/i.test(ua)
+      || (/Macintosh/i.test(ua) && maxTouch > 1)
+      || (isAndroid && !/Mobile/i.test(ua));
     const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|FxiOS|Firefox/i.test(ua);
-    const isMobile = isIOS || isAndroid || (typeof env.coarsePointer === 'boolean'
+    const coarse = typeof env.coarsePointer === 'boolean'
       ? env.coarsePointer
-      : (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)')?.matches)));
+      : (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)')?.matches));
+    const isTouchDevice = isIOS || isAndroid || isTablet || maxTouch > 0 || coarse;
+    const isMobile = isIOS || isAndroid || isTablet || coarse;
 
     let hasWasm = false;
     let hasSimd = false;
@@ -107,6 +119,8 @@
     return {
       isIOS,
       isAndroid,
+      isTablet,
+      isTouchDevice,
       isSafari,
       isMobile,
       hasWasm,
@@ -197,13 +211,46 @@
       .replace(/\\[Nn]/g, '\n')
       .replace(/\\h/g, ' ')
       .replace(/<[^>]*>/g, '')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
       .replace(/\r/g, '')
       .trim()
       .slice(0, 1500);
   }
 
+  function decodeSubtitleBuffer(buffer) {
+    if (typeof buffer === 'string') return buffer;
+    const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer || 0);
+    if (!bytes.length) return '';
+    const TD = typeof TextDecoder === 'function' ? TextDecoder : null;
+    if (!TD) {
+      let out = '';
+      for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
+      return out;
+    }
+    // UTF-16 BOM detection
+    if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) {
+      try { return new TD('utf-16le').decode(bytes); } catch {}
+    }
+    if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+      try { return new TD('utf-16be').decode(bytes); } catch {}
+    }
+    // Strict UTF-8 first; if invalid bytes (e.g. Spanish Windows-1252 / ISO-8859-1 SRT), fallback to windows-1252
+    try {
+      return new TD('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      try { return new TD('windows-1252').decode(bytes); } catch {}
+      try { return new TD('iso-8859-1').decode(bytes); } catch {}
+      return new TD('utf-8').decode(bytes);
+    }
+  }
+
   function parseTimestamp(value) {
-    const match = String(value || '').trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?$/);
+    const match = String(value || '').trim().match(/^(?:(\d{1,3}):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?$/);
     if (!match) return NaN;
     return Number(match[1] || 0) * 3600
       + Number(match[2]) * 60
@@ -220,12 +267,28 @@
       const arrowIdx = lines.findIndex(line => line.includes('-->'));
       if (arrowIdx < 0) continue;
       const match = lines[arrowIdx].match(
-        /(\d{1,3}:\d\d(?::\d\d)?[.,]\d{1,3})\s*-->\s*(\d{1,3}:\d\d(?::\d\d)?[.,]\d{1,3})/
+        /(\d{1,3}:\d{1,2}(?::\d{2})?(?:[.,]\d{1,3})?)\s*-->\s*(\d{1,3}:\d{1,2}(?::\d{2})?(?:[.,]\d{1,3})?)/
       );
       if (!match) continue;
       const start = parseTimestamp(match[1]);
       const end = parseTimestamp(match[2]);
       const cueText = cleanSubtitleText(lines.slice(arrowIdx + 1).join('\n'));
+      if (Number.isFinite(start) && Number.isFinite(end) && end > start && cueText) {
+        cues.push({ start, end, text: cueText });
+      }
+    }
+    return cues.sort((a, b) => a.start - b.start);
+  }
+
+  function parseMicroDvdSub(body, fps = 23.976) {
+    const cues = [];
+    const rate = Number(fps) > 0 ? Number(fps) : 23.976;
+    for (const rawLine of String(body || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n')) {
+      const m = rawLine.trim().match(/^\{(\d+)\}\{(\d+)\}(.+)$/);
+      if (!m) continue;
+      const start = Number(m[1]) / rate;
+      const end = Number(m[2]) / rate;
+      const cueText = cleanSubtitleText(m[3].replace(/\|/g, '\n').replace(/\{[^}]*\}/g, ''));
       if (Number.isFinite(start) && Number.isFinite(end) && end > start && cueText) {
         cues.push({ start, end, text: cueText });
       }
@@ -267,10 +330,18 @@
   }
 
   function parseSubtitles(body, filename = '') {
-    if (/\.(ass|ssa)$/i.test(String(filename || '')) || /\[Events\]/i.test(String(body || ''))) {
-      return parseAss(body);
+    const name = String(filename || '');
+    const content = String(body || '');
+    if (/\.(ass|ssa)$/i.test(name) || /\[Events\]/i.test(content)) {
+      const assCues = parseAss(content);
+      if (assCues.length) return assCues;
     }
-    return parseSrtVtt(body);
+    const srtCues = parseSrtVtt(content);
+    if (srtCues.length) return srtCues;
+    if (/\.sub$/i.test(name) || /^\s*\{\d+\}\{\d+\}/m.test(content)) {
+      return parseMicroDvdSub(content);
+    }
+    return [];
   }
 
   function getActiveSubtitleText(cues, currentSec, offsetSec = 0) {
@@ -376,6 +447,76 @@
     return Math.max(0, Math.min(maxGain, base * boost));
   }
 
+  function computeSubtitleStyleSpec(sizeId = 'md', themeId = 'shadow', positionId = 'bottom') {
+    const sizeMap = {
+      sm: { sizeMult: 0.78, fontSize: 'clamp(13px, 1.8vw, 18px)', previewPx: 12 },
+      md: { sizeMult: 1.0, fontSize: 'clamp(16px, 2.3vw, 24px)', previewPx: 14 },
+      lg: { sizeMult: 1.28, fontSize: 'clamp(19px, 2.9vw, 31px)', previewPx: 17 },
+      xl: { sizeMult: 1.56, fontSize: 'clamp(22px, 3.6vw, 38px)', previewPx: 20 }
+    };
+    const themeMap = {
+      shadow: {
+        color: '#FFFFFF',
+        bgRgb: '0, 0, 0',
+        bgAlpha: 0,
+        bgCss: 'transparent',
+        edge: 'shadow',
+        textShadow: '0 2px 4px #000, 0 0 8px #000, 0 0 14px rgba(0, 0, 0, 0.92)'
+      },
+      box: {
+        color: '#FFFFFF',
+        bgRgb: '8, 7, 14',
+        bgAlpha: 0.82,
+        bgCss: 'rgba(8, 7, 14, 0.82)',
+        edge: 'shadow',
+        textShadow: '0 1px 2px #000'
+      },
+      outline: {
+        color: '#FFFFFF',
+        bgRgb: '0, 0, 0',
+        bgAlpha: 0,
+        bgCss: 'transparent',
+        edge: 'outline',
+        textShadow: '-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 2px 6px rgba(0, 0, 0, 0.95)'
+      },
+      contrast: {
+        color: '#FFE866',
+        bgRgb: '0, 0, 0',
+        bgAlpha: 0.88,
+        bgCss: 'rgba(0, 0, 0, 0.88)',
+        edge: 'outline',
+        textShadow: '-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000'
+      }
+    };
+    const posMap = {
+      bottom: { bottomPx: 72, moviPaddingBottom: '6%' },
+      raised: { bottomPx: 112, moviPaddingBottom: '13%' },
+      high: { bottomPx: 158, moviPaddingBottom: '21%' }
+    };
+    const sz = sizeMap[sizeId] || sizeMap.md;
+    const th = themeMap[themeId] || themeMap.shadow;
+    const pos = posMap[positionId] || posMap.bottom;
+    return {
+      sizeId: sizeMap[sizeId] ? sizeId : 'md',
+      themeId: themeMap[themeId] ? themeId : 'shadow',
+      positionId: posMap[positionId] ? positionId : 'bottom',
+      ...sz,
+      ...th,
+      ...pos
+    };
+  }
+
+  function shouldUseRotatedLandscape({
+    isTouchDevice = false,
+    isFullscreenOrImmersive = false,
+    viewportW = 0,
+    viewportH = 0,
+    orientationLocked = false
+  } = {}) {
+    if (!isTouchDevice || !isFullscreenOrImmersive || orientationLocked) return false;
+    return Number(viewportH) > Number(viewportW) && Number(viewportW) > 0;
+  }
+
   const api = Object.freeze({
     ASPECT_MODES,
     SPEED_OPTIONS,
@@ -383,6 +524,7 @@
     ENGINE_LABELS,
     SUBTITLE_SIZES,
     SUBTITLE_THEMES,
+    SUBTITLE_POSITIONS,
     extractExtension,
     detectCapabilities,
     chooseEngineOrder,
@@ -390,14 +532,18 @@
     formatTime,
     clampSeek,
     cleanSubtitleText,
+    decodeSubtitleBuffer,
     parseTimestamp,
     parseSrtVtt,
+    parseMicroDvdSub,
     parseAss,
     parseSubtitles,
     getActiveSubtitleText,
     computeGestureDelta,
     computeAspectStyle,
-    computeBoostedVolume
+    computeBoostedVolume,
+    computeSubtitleStyleSpec,
+    shouldUseRotatedLandscape
   });
 
   if (globalScope) globalScope.antooPlayerCore = api;

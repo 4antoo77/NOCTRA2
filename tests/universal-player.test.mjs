@@ -16,7 +16,9 @@ function loadCore() {
     Boolean,
     Array,
     Object,
+    ArrayBuffer,
     Uint8Array,
+    TextDecoder,
     WebAssembly,
     navigator: { userAgent: 'Mozilla/5.0', maxTouchPoints: 0 },
     window: {}
@@ -248,4 +250,79 @@ test('antoo-player-core: computeBoostedVolume scales base volume by 100%-200% bo
   assert.equal(core.computeBoostedVolume(1, 50, 2), 1);
   assert.equal(core.computeBoostedVolume(-0.5, 150, 2), 0);
 });
+
+test('antoo-player-core: decodeSubtitleBuffer decodes UTF-8 and Spanish Windows-1252 SRT files cleanly', () => {
+  const core = loadCore();
+  // Windows-1252 bytes for "¿Acción, España!" (0xBF, A, c, c, i, 0xF3, n, ',', ' ', E, s, p, a, 0xF1, a, '!')
+  const win1252 = new Uint8Array([0xBF, 0x41, 0x63, 0x63, 0x69, 0xF3, 0x6E, 0x2C, 0x20, 0x45, 0x73, 0x70, 0x61, 0xF1, 0x61, 0x21]);
+  assert.equal(core.decodeSubtitleBuffer(win1252), '¿Acción, España!');
+
+  // UTF-8 with accents
+  const utf8 = new TextEncoder().encode('¡Hola México & España!');
+  assert.equal(core.decodeSubtitleBuffer(utf8), '¡Hola México & España!');
+});
+
+test('antoo-player-core: parseSubtitles handles optional ms, cue settings, HTML entities, and MicroDVD .sub', () => {
+  const core = loadCore();
+  const vtt = `WEBVTT\n\n00:01 --> 00:04 line:80% position:50%\n&iquest;Hola &amp; adi&oacute;s &quot;amigos&quot;\n\n0:00:05.5 --> 0:00:09\nSegunda l&nbsp;nea\n`;
+  const cues = core.parseSubtitles(vtt, 'test.vtt');
+  assert.equal(cues.length, 2);
+  assert.equal(cues[0].start, 1);
+  assert.equal(cues[0].end, 4);
+  assert.ok(cues[0].text.includes('"amigos"'));
+  assert.equal(cues[1].start, 5.5);
+  assert.equal(cues[1].end, 9);
+
+  const sub = `{24}{72}Primera línea|Segunda línea\n`;
+  const subCues = core.parseSubtitles(sub, 'movie.sub');
+  assert.equal(subCues.length, 1);
+  assert.equal(subCues[0].text, 'Primera línea\nSegunda línea');
+  assert.ok(subCues[0].start > 0.9 && subCues[0].end > 2.9);
+});
+
+test('antoo-player-core: computeSubtitleStyleSpec returns consistent sizes, themes, and positions', () => {
+  const core = loadCore();
+  const xlContrast = core.computeSubtitleStyleSpec('xl', 'contrast', 'high');
+  assert.equal(xlContrast.sizeMult, 1.56);
+  assert.equal(xlContrast.color, '#FFE866');
+  assert.equal(xlContrast.bgAlpha, 0.88);
+  assert.equal(xlContrast.moviPaddingBottom, '21%');
+
+  const smOutline = core.computeSubtitleStyleSpec('sm', 'outline', 'raised');
+  assert.equal(smOutline.sizeMult, 0.78);
+  assert.equal(smOutline.edge, 'outline');
+  assert.equal(smOutline.moviPaddingBottom, '13%');
+});
+
+test('antoo-player-core: detectCapabilities identifies tablets and shouldUseRotatedLandscape triggers on portrait touch fullscreen', () => {
+  const core = loadCore();
+  const androidTablet = core.detectCapabilities({
+    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36', maxTouchPoints: 5 },
+    canPlayType: () => 'probably'
+  });
+  assert.equal(androidTablet.isAndroid, true);
+  assert.equal(androidTablet.isTablet, true);
+  assert.equal(androidTablet.isTouchDevice, true);
+
+  // Portrait phone in fullscreen without hardware orientation lock -> rotate via CSS
+  assert.equal(core.shouldUseRotatedLandscape({
+    isTouchDevice: true, isFullscreenOrImmersive: true, viewportW: 390, viewportH: 844, orientationLocked: false
+  }), true);
+
+  // Already physically landscape -> do not double rotate
+  assert.equal(core.shouldUseRotatedLandscape({
+    isTouchDevice: true, isFullscreenOrImmersive: true, viewportW: 844, viewportH: 390, orientationLocked: false
+  }), false);
+
+  // Hardware orientation already locked -> do not double rotate
+  assert.equal(core.shouldUseRotatedLandscape({
+    isTouchDevice: true, isFullscreenOrImmersive: true, viewportW: 390, viewportH: 844, orientationLocked: true
+  }), false);
+
+  // Desktop non-touch -> never rotate
+  assert.equal(core.shouldUseRotatedLandscape({
+    isTouchDevice: false, isFullscreenOrImmersive: true, viewportW: 600, viewportH: 900, orientationLocked: false
+  }), false);
+});
+
 

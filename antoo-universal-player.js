@@ -117,6 +117,8 @@
     let adapter = null;
     let isLocked = false;
     let isImmersive = false;
+    let isForceLandscape = false;
+    let orientationLocked = false;
     let hudVisible = true;
     let hudTimer = 0;
     let osdTimer = 0;
@@ -129,8 +131,9 @@
     let wakeLock = null;
     let externalCues = [];
     let externalSubName = '';
+    let lastEmbeddedSubId = null;
     let subOffset = 0;
-    let subEnabled = Boolean(prefs.subEnabled);
+    let subEnabled = prefs.subEnabled !== undefined ? Boolean(prefs.subEnabled) : true;
     let playbackStarted = false;
     let failedEngines = new Set();
     let audioCtx = null;
@@ -153,6 +156,7 @@
     stage.dataset.aspect = prefs.aspect || 'contain';
     stage.dataset.subSize = prefs.subSize || 'md';
     stage.dataset.subTheme = prefs.subTheme || 'shadow';
+    stage.dataset.subPos = prefs.subPos || 'bottom';
     stage.style.setProperty('--aup-brightness', `${prefs.brightness || 100}%`);
     stage.tabIndex = 0;
 
@@ -345,13 +349,13 @@
 
     const back10Btn = document.createElement('button');
     back10Btn.type = 'button';
-    back10Btn.className = 'aup-btn aup-btn-ghost';
+    back10Btn.className = 'aup-btn aup-btn-ghost aup-mobile-compact-hide';
     back10Btn.setAttribute('aria-label', 'Retroceder 10 segundos');
     back10Btn.innerHTML = ICONS.back10;
 
     const fwd10Btn = document.createElement('button');
     fwd10Btn.type = 'button';
-    fwd10Btn.className = 'aup-btn aup-btn-ghost';
+    fwd10Btn.className = 'aup-btn aup-btn-ghost aup-mobile-compact-hide';
     fwd10Btn.setAttribute('aria-label', 'Avanzar 10 segundos');
     fwd10Btn.innerHTML = ICONS.fwd10;
 
@@ -385,7 +389,7 @@
 
     const speedQuickBtn = document.createElement('button');
     speedQuickBtn.type = 'button';
-    speedQuickBtn.className = 'aup-btn aup-btn-ghost';
+    speedQuickBtn.className = 'aup-btn aup-btn-ghost aup-mobile-compact-hide';
     speedQuickBtn.setAttribute('aria-label', 'Velocidad de reproducción');
     speedQuickBtn.textContent = `${prefs.speed || 1}×`;
 
@@ -521,7 +525,7 @@
 
     sections.playback.append(speedField, audioTrackField, sleepField, extraActionsNote);
 
-    // Tab 2: Subtítulos (integrados MKV, externos, activar/desactivar, desfase, tamaño, estilo)
+    // Tab 2: Subtítulos (integrados MKV, externos, activar/desactivar, desfase, tamaño, posición, estilo)
     const embeddedSubField = document.createElement('div');
     embeddedSubField.className = 'aup-field';
     embeddedSubField.hidden = true;
@@ -529,21 +533,24 @@
     const embeddedSubSelect = document.createElement('select');
     embeddedSubSelect.className = 'aup-select';
     embeddedSubSelect.setAttribute('aria-label', 'Subtítulos integrados del archivo');
-    embeddedSubField.appendChild(embeddedSubSelect);
+    const embeddedSubNote = document.createElement('p');
+    embeddedSubNote.className = 'aup-note';
+    embeddedSubNote.hidden = true;
+    embeddedSubField.append(embeddedSubSelect, embeddedSubNote);
 
     const subFileField = document.createElement('div');
     subFileField.className = 'aup-field';
     const subFileLabel = document.createElement('label');
     subFileLabel.className = 'aup-file-btn';
-    subFileLabel.textContent = 'Cargar subtítulos externos (.srt, .vtt, .ass)';
+    subFileLabel.textContent = 'Cargar subtítulos externos (.srt, .vtt, .ass, .sub)';
     const subFileInput = document.createElement('input');
     subFileInput.type = 'file';
-    subFileInput.accept = '.srt,.vtt,.ass,.ssa';
+    subFileInput.accept = '.srt,.vtt,.ass,.ssa,.sub';
     subFileInput.hidden = true;
     subFileLabel.appendChild(subFileInput);
     const subStatusNote = document.createElement('p');
     subStatusNote.className = 'aup-note';
-    subStatusNote.textContent = 'Funciona en todos los motores, incluso en iPhone y MKV.';
+    subStatusNote.textContent = 'Compatible con subtítulos integrados y archivos externos en todos los motores.';
     subFileField.append(subFileLabel, subStatusNote);
 
     const subToggleField = document.createElement('div');
@@ -553,6 +560,13 @@
     subToggleBtn.className = 'aup-seg-btn' + (subEnabled ? ' is-active' : '');
     subToggleBtn.textContent = subEnabled ? 'Subtítulos activados' : 'Subtítulos desactivados';
     subToggleField.appendChild(subToggleBtn);
+
+    const subPreviewBox = document.createElement('div');
+    subPreviewBox.className = 'aup-sub-preview';
+    subPreviewBox.setAttribute('aria-hidden', 'true');
+    const subPreviewSpan = document.createElement('span');
+    subPreviewSpan.textContent = 'Vista previa de subtítulos';
+    subPreviewBox.appendChild(subPreviewSpan);
 
     const offsetField = document.createElement('div');
     offsetField.className = 'aup-field';
@@ -588,13 +602,30 @@
     for (const sz of core.SUBTITLE_SIZES) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'aup-seg-btn' + (prefs.subSize === sz.id ? ' is-active' : '');
+      b.className = 'aup-seg-btn' + ((prefs.subSize || 'md') === sz.id ? ' is-active' : '');
       b.textContent = sz.label;
       b.onclick = () => setSubSize(sz.id);
       subSizeGrid.appendChild(b);
       subSizeBtns.set(sz.id, b);
     }
     subSizeField.appendChild(subSizeGrid);
+
+    const subPosField = document.createElement('div');
+    subPosField.className = 'aup-field';
+    subPosField.innerHTML = '<div class="aup-field-label"><span>Posición vertical</span></div>';
+    const subPosGrid = document.createElement('div');
+    subPosGrid.className = 'aup-segmented';
+    const subPosBtns = new Map();
+    for (const posDef of (core.SUBTITLE_POSITIONS || [])) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'aup-seg-btn' + ((prefs.subPos || 'bottom') === posDef.id ? ' is-active' : '');
+      b.textContent = posDef.label;
+      b.onclick = () => setSubPos(posDef.id);
+      subPosGrid.appendChild(b);
+      subPosBtns.set(posDef.id, b);
+    }
+    subPosField.appendChild(subPosGrid);
 
     const subThemeField = document.createElement('div');
     subThemeField.className = 'aup-field';
@@ -606,12 +637,21 @@
       const o = document.createElement('option');
       o.value = th.id;
       o.textContent = th.label;
-      if (prefs.subTheme === th.id) o.selected = true;
+      if ((prefs.subTheme || 'shadow') === th.id) o.selected = true;
       subThemeSelect.appendChild(o);
     }
     subThemeField.appendChild(subThemeSelect);
 
-    sections.subtitles.append(embeddedSubField, subFileField, subToggleField, offsetField, subSizeField, subThemeField);
+    sections.subtitles.append(
+      embeddedSubField,
+      subFileField,
+      subToggleField,
+      subPreviewBox,
+      subSizeField,
+      subThemeField,
+      subPosField,
+      offsetField
+    );
 
     // Tab 3: Imagen y sonido (Relación de aspecto, Brillo, Amplificador de audio)
     const aspectField = document.createElement('div');
@@ -853,15 +893,16 @@
         node.style.height = style.height;
         node.style.objectFit = style.objectFit;
         node.style.transform = style.scale !== 1 ? `scale(${style.scale})` : '';
-      } else {
-        // Movi y AVPlayer dibujan el cuadro en un <canvas> con 'contain' interno:
-        // mantener el host al 100% para conservar la resolución nativa y aplicar scale(scaleX, scaleY).
+      } else if (node.tagName === 'MOVI-PLAYER') {
+        // Mantener <movi-player> al 100% sin transform en el host para que los subtítulos (.movi-subtitle-overlay)
+        // nunca se recorten ni se deformen al hacer zoom o cambiar formato; escalar solo canvas/video en Shadow DOM.
         node.style.width = '100%';
         node.style.height = '100%';
+        node.style.transform = '';
         const sx = Number(style.scaleX) || 1;
         const sy = Number(style.scaleY) || 1;
-        node.style.transform = (sx !== 1 || sy !== 1) ? `scale(${sx}, ${sy})` : '';
-        if (node.tagName === 'MOVI-PLAYER' && node.shadowRoot) {
+        const tf = (sx !== 1 || sy !== 1) ? `scale(${sx}, ${sy})` : 'none';
+        if (node.shadowRoot) {
           let shadowStyle = node.shadowRoot.getElementById('aup-shadow-aspect');
           if (!shadowStyle) {
             shadowStyle = document.createElement('style');
@@ -869,14 +910,24 @@
             node.shadowRoot.appendChild(shadowStyle);
           }
           shadowStyle.textContent = `
+            :host { overflow: hidden !important; }
             video, canvas {
               width: 100% !important;
               height: 100% !important;
               max-width: none !important;
               max-height: none !important;
+              transform: ${tf} !important;
+              transform-origin: center center !important;
+              transition: transform 0.2s ease !important;
             }
           `;
         }
+      } else {
+        node.style.width = '100%';
+        node.style.height = '100%';
+        const sx = Number(style.scaleX) || 1;
+        const sy = Number(style.scaleY) || 1;
+        node.style.transform = (sx !== 1 || sy !== 1) ? `scale(${sx}, ${sy})` : '';
       }
     }
 
@@ -939,35 +990,69 @@
       showOsd(`Velocidad ${valid}×`, { side: 'top', durationMs: 850 });
     }
 
+    function applySubtitleAppearance() {
+      const spec = core.computeSubtitleStyleSpec(
+        prefs.subSize || 'md',
+        prefs.subTheme || 'shadow',
+        prefs.subPos || 'bottom'
+      );
+      stage.dataset.subSize = spec.sizeId;
+      stage.dataset.subTheme = spec.themeId;
+      stage.dataset.subPos = spec.positionId;
+
+      // Actualizar vista previa en vivo dentro de Ajustes -> Subtítulos
+      subPreviewSpan.style.fontSize = `${spec.previewPx}px`;
+      subPreviewSpan.style.color = spec.color;
+      subPreviewSpan.style.background = spec.bgCss;
+      subPreviewSpan.style.textShadow = spec.textShadow;
+
+      // Aplicar también a subtítulos integrados del motor activo (Movi MKV Shadow DOM o Nativo HTML5)
+      const hideEmbedded = !subEnabled || externalCues.length > 0;
+      adapter?.applySubtitleStyle?.(spec, { hidden: hideEmbedded });
+    }
+
     function setSubSize(id) {
       prefs.subSize = id;
       savePrefs(prefs);
-      stage.dataset.subSize = id;
       for (const [k, btn] of subSizeBtns.entries()) {
         btn.classList.toggle('is-active', k === id);
       }
+      applySubtitleAppearance();
+    }
+
+    function setSubPos(id) {
+      prefs.subPos = id;
+      savePrefs(prefs);
+      for (const [k, btn] of subPosBtns.entries()) {
+        btn.classList.toggle('is-active', k === id);
+      }
+      applySubtitleAppearance();
     }
 
     function setSubTheme(id) {
       prefs.subTheme = id;
       savePrefs(prefs);
-      stage.dataset.subTheme = id;
       subThemeSelect.value = id;
+      applySubtitleAppearance();
     }
 
     function updateSubToggleUI() {
+      const activeEmbedded = adapter?.getActiveSubtitleTrackId?.();
+      const hasAnyActive = subEnabled && (externalCues.length > 0 || activeEmbedded != null);
       subToggleBtn.classList.toggle('is-active', subEnabled);
       subToggleBtn.textContent = subEnabled ? 'Subtítulos activados' : 'Subtítulos desactivados';
-      ccQuickBtn.classList.toggle('is-active', subEnabled && externalCues.length > 0);
+      ccQuickBtn.classList.toggle('is-active', hasAnyActive);
       if (!subEnabled) {
         subLayer.hidden = true;
         subSpan.textContent = '';
       }
+      applySubtitleAppearance();
     }
 
     function setSubOffset(nextOffset) {
       subOffset = Math.max(-10, Math.min(10, Math.round(nextOffset * 100) / 100));
       offsetDisplay.textContent = `${subOffset >= 0 ? '+' : ''}${subOffset.toFixed(2)} s`;
+      adapter?.setSubtitleDelay?.(subOffset);
       showOsd(`Desfase subtítulos: ${offsetDisplay.textContent}`, { side: 'top', durationMs: 900 });
     }
 
@@ -1051,47 +1136,110 @@
       }
     }
 
-    // --- Pantalla completa universal (Nativa + Orientación Android + Inmersiva iOS) ---
+    // --- Pantalla completa universal (Nativa + Horizontal automático en móviles y tablets) ---
     function isNativeFs() {
       const el = document.fullscreenElement || document.webkitFullscreenElement;
       return Boolean(el && (el === stage || stage.contains(el) || el === container));
     }
 
+    function setForceLandscape(active) {
+      isForceLandscape = Boolean(active);
+      stage.classList.toggle('aup-force-landscape', isForceLandscape);
+      document.documentElement.classList.toggle('aup-immersive-lock', isImmersive || isForceLandscape);
+      dialog?.classList.toggle('aup-dialog-immersive', isImmersive || isForceLandscape);
+      setTimeout(applyAspectToMedia, 40);
+    }
+
+    function syncLandscapeFallback() {
+      const inFs = isNativeFs() || isImmersive;
+      if (!inFs) {
+        if (isForceLandscape) setForceLandscape(false);
+        return;
+      }
+      const needRotate = core.shouldUseRotatedLandscape({
+        isTouchDevice: Boolean(capabilities.isMobile || capabilities.isTablet || capabilities.isTouchDevice),
+        isFullscreenOrImmersive: inFs,
+        viewportW: window.innerWidth,
+        viewportH: window.innerHeight,
+        orientationLocked
+      });
+      if (needRotate !== isForceLandscape) {
+        setForceLandscape(needRotate);
+      }
+    }
+
+    async function lockLandscapeOrientation() {
+      orientationLocked = false;
+      if (!screen.orientation || typeof screen.orientation.lock !== 'function') return false;
+      for (const mode of ['landscape', 'landscape-primary']) {
+        try {
+          await screen.orientation.lock(mode);
+          // Comprobar si el dispositivo realmente giró a horizontal (algunos navegadores/WebViews resuelven sin rotar)
+          if (window.innerWidth > window.innerHeight) {
+            orientationLocked = true;
+            return true;
+          }
+          await new Promise((r) => setTimeout(r, 120));
+          orientationLocked = window.innerWidth > window.innerHeight;
+          return orientationLocked;
+        } catch {}
+      }
+      return false;
+    }
+
     function syncFsButton() {
-      const active = isNativeFs() || isImmersive;
+      const active = isNativeFs() || isImmersive || isForceLandscape;
       fsBtn.innerHTML = active ? ICONS.fsExit : ICONS.fsEnter;
       fsBtn.setAttribute('aria-label', active ? 'Salir de pantalla completa' : 'Pantalla completa');
     }
 
     async function enterFullscreen() {
       if (isNativeFs() || isImmersive) return;
+      const isTouch = Boolean(capabilities.isMobile || capabilities.isTablet || capabilities.isTouchDevice);
+
       if (capabilities.isIOS) {
-        // En iOS Safari, usar modo inmersivo de viewport completo para mantener subtítulos y controles
+        // En iOS / iPadOS Safari, modo inmersivo + giro horizontal automático si está en vertical
         isImmersive = true;
+        stage.classList.add('aup-immersive-fs');
         document.documentElement.classList.add('aup-immersive-lock');
         dialog?.classList.add('aup-dialog-immersive');
+        await lockLandscapeOrientation();
+        syncLandscapeFallback();
         syncFsButton();
+        setTimeout(() => { syncLandscapeFallback(); applyAspectToMedia(); }, 140);
         return;
       }
+
       const req = stage.requestFullscreen || stage.webkitRequestFullscreen;
       if (req) {
         try {
           await Promise.resolve(req.call(stage, { navigationUI: 'hide' }));
-          if (capabilities.isMobile) {
-            try { await screen.orientation?.lock?.('landscape'); } catch {}
+          if (isTouch) {
+            await lockLandscapeOrientation();
+            syncLandscapeFallback();
+            setTimeout(() => { syncLandscapeFallback(); applyAspectToMedia(); }, 160);
           }
           syncFsButton();
           return;
         } catch {}
       }
+
       isImmersive = true;
+      stage.classList.add('aup-immersive-fs');
       document.documentElement.classList.add('aup-immersive-lock');
       dialog?.classList.add('aup-dialog-immersive');
+      if (isTouch) {
+        await lockLandscapeOrientation();
+        syncLandscapeFallback();
+        setTimeout(() => { syncLandscapeFallback(); applyAspectToMedia(); }, 140);
+      }
       syncFsButton();
     }
 
     async function exitFullscreen() {
+      orientationLocked = false;
       try { screen.orientation?.unlock?.(); } catch {}
+      if (isForceLandscape) setForceLandscape(false);
       if (isNativeFs()) {
         try {
           await Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen)?.call(document));
@@ -1099,24 +1247,48 @@
       }
       if (isImmersive) {
         isImmersive = false;
+        stage.classList.remove('aup-immersive-fs');
         document.documentElement.classList.remove('aup-immersive-lock');
         dialog?.classList.remove('aup-dialog-immersive');
       }
       syncFsButton();
+      setTimeout(applyAspectToMedia, 60);
     }
 
     function toggleFullscreen() {
-      if (isNativeFs() || isImmersive) void exitFullscreen();
+      if (isNativeFs() || isImmersive || isForceLandscape) void exitFullscreen();
       else void enterFullscreen();
     }
 
     on(document, 'fullscreenchange', () => {
       if (!isNativeFs()) {
+        orientationLocked = false;
         try { screen.orientation?.unlock?.(); } catch {}
+        if (isForceLandscape && !isImmersive) setForceLandscape(false);
+      } else {
+        syncLandscapeFallback();
       }
       syncFsButton();
     });
-    on(document, 'webkitfullscreenchange', syncFsButton);
+    on(document, 'webkitfullscreenchange', () => {
+      syncLandscapeFallback();
+      syncFsButton();
+    });
+    on(window, 'orientationchange', () => {
+      setTimeout(() => {
+        if (window.innerWidth > window.innerHeight && isForceLandscape) {
+          setForceLandscape(false);
+        } else {
+          syncLandscapeFallback();
+        }
+        applyAspectToMedia();
+      }, 120);
+    });
+    on(window, 'resize', () => {
+      if (window.innerWidth > window.innerHeight && isForceLandscape) {
+        setForceLandscape(false);
+      }
+    });
 
     // --- Acciones de reproducción compartidas ---
     function seekBy(deltaSec) {
@@ -1152,13 +1324,22 @@
     function formatTrackLabel(track, index, kind) {
       const title = String(track?.title || track?.label || track?.name || '').trim();
       const lang = String(track?.language || track?.lang || '').trim().toUpperCase();
-      const codec = String(track?.codec || '').trim().toUpperCase();
+      const rawCodec = String(track?.codec || '').trim();
+      const codecLower = rawCodec.toLowerCase();
+      const isImageSub = kind === 'subtitle' && (
+        track?.subtitleType === 'image' || /pgs|dvd_sub|vobsub|dvb_sub/i.test(codecLower)
+      );
+      const codecLabel = codecLower.includes('pgs')
+        ? 'PGS imagen'
+        : (codecLower.includes('dvd_sub') || codecLower.includes('vobsub'))
+          ? 'VobSub imagen'
+          : (rawCodec ? rawCodec.toUpperCase() : (isImageSub ? 'Imagen' : ''));
       const ch = Number(track?.channels || 0);
       const parts = [];
       if (title) parts.push(title);
       if (lang && !title.toUpperCase().includes(lang)) parts.push(lang);
       if (!parts.length) parts.push(`${kind === 'audio' ? 'Audio' : 'Subtítulo'} ${index + 1}`);
-      const meta = [codec, ch > 0 ? `${ch}ch` : ''].filter(Boolean).join(' · ');
+      const meta = [codecLabel, ch > 0 ? `${ch}ch` : ''].filter(Boolean).join(' · ');
       return meta ? `${parts.join(' · ')} (${meta})` : parts.join(' · ');
     }
 
@@ -1183,6 +1364,7 @@
       embeddedSubSelect.replaceChildren();
       if (subTracks.length > 0) {
         const activeSubId = adapter?.getActiveSubtitleTrackId?.();
+        if (activeSubId != null) lastEmbeddedSubId = activeSubId;
         const offOpt = document.createElement('option');
         offOpt.value = '';
         offOpt.textContent = 'Desactivados';
@@ -1198,7 +1380,9 @@
         embeddedSubField.hidden = false;
       } else {
         embeddedSubField.hidden = true;
+        embeddedSubNote.hidden = true;
       }
+      updateSubToggleUI();
     }
 
     // --- Sincronización periódica (timeline, subtítulos externos, diagnósticos) ---
@@ -1491,6 +1675,51 @@
             }
           } catch {}
         },
+        getSubtitleTracks: () => {
+          try {
+            return Array.from(video.textTracks || []).map((t, idx) => ({
+              id: idx,
+              label: t.label || '',
+              language: t.language || '',
+              codec: 'VTT'
+            }));
+          } catch { return []; }
+        },
+        getActiveSubtitleTrackId: () => {
+          try {
+            const tracks = Array.from(video.textTracks || []);
+            const idx = tracks.findIndex(t => t.mode === 'showing');
+            return idx >= 0 ? idx : null;
+          } catch { return null; }
+        },
+        selectSubtitleTrack: async (id) => {
+          try {
+            const tracks = Array.from(video.textTracks || []);
+            const targetIdx = (id === '' || id == null) ? -1 : Number(id);
+            tracks.forEach((t, idx) => {
+              t.mode = idx === targetIdx ? 'showing' : 'disabled';
+            });
+            return { ok: true };
+          } catch { return { ok: false }; }
+        },
+        applySubtitleStyle: (spec, { hidden = false } = {}) => {
+          try {
+            let cueStyle = stage.querySelector('#aup-native-cue-style');
+            if (!cueStyle) {
+              cueStyle = document.createElement('style');
+              cueStyle.id = 'aup-native-cue-style';
+              stage.appendChild(cueStyle);
+            }
+            cueStyle.textContent = hidden
+              ? `.aup-stage video::cue { opacity: 0 !important; }`
+              : `.aup-stage video::cue {
+                  color: ${spec.color} !important;
+                  background: ${spec.bgCss} !important;
+                  text-shadow: ${spec.textShadow} !important;
+                  font-size: ${Math.round(spec.sizeMult * 100)}% !important;
+                }`;
+          } catch {}
+        },
         getResolution: () => (video.videoWidth && video.videoHeight ? `${video.videoWidth}×${video.videoHeight}` : (nativeReady ? 'Estándar' : 'Cargando…')),
         async destroy() {
           clearWaitingLoader();
@@ -1586,12 +1815,15 @@
         window.noctraWatchState?.attach?.(api, { media, resumeAt: startSec, timeScale: 1 });
         applyAspectToMedia();
         refreshEmbeddedTracks();
+        applySubtitleAppearance();
+        if (subOffset !== 0) adapter?.setSubtitleDelay?.(subOffset);
         syncUI();
       };
 
       const onTracksChange = () => {
         if (disposed || myRun !== runCounter) return;
         refreshEmbeddedTracks();
+        applySubtitleAppearance();
       };
 
       const onPlaying = () => {
@@ -1601,6 +1833,7 @@
         centerPlayBtn.hidden = true;
         applyMoviVolume();
         applyAspectToMedia();
+        applySubtitleAppearance();
         void acquireWakeLock();
         awakeHud();
         setHintText('');
@@ -1640,6 +1873,7 @@
         clearMoviWait();
         applyMoviVolume();
         applyAspectToMedia();
+        applySubtitleAppearance();
         syncUI();
       };
 
@@ -1758,26 +1992,114 @@
           try { return moviApi().getAudioTracks?.() || []; } catch { return []; }
         },
         getActiveAudioTrackId: () => {
-          try { return moviApi().activeAudioTrack?.id ?? null; } catch { return null; }
+          try {
+            const api = moviApi();
+            const tr = api.trackManager?.getActiveAudioTrack?.() || api.getActiveAudioTrack?.() || api.activeAudioTrack;
+            return tr?.id ?? null;
+          } catch { return null; }
         },
         selectAudioTrack: (id) => {
           try {
             const numId = Number.isNaN(Number(id)) ? id : Number(id);
-            if (typeof el.pickAudioTrack === 'function') el.pickAudioTrack(numId);
-            else moviApi().selectAudioTrack?.(numId);
+            if (typeof el.pickAudioTrack === 'function') void Promise.resolve(el.pickAudioTrack(numId)).catch(() => {});
+            else void Promise.resolve(moviApi().selectAudioTrack?.(numId)).catch(() => {});
           } catch {}
         },
         getSubtitleTracks: () => {
           try { return moviApi().getSubtitleTracks?.() || []; } catch { return []; }
         },
         getActiveSubtitleTrackId: () => {
-          try { return moviApi().activeSubtitleTrack?.id ?? null; } catch { return null; }
-        },
-        selectSubtitleTrack: (id) => {
           try {
+            const api = moviApi();
+            const tr = api.trackManager?.getActiveSubtitleTrack?.() || api.getActiveSubtitleTrack?.() || api.activeSubtitleTrack;
+            return tr?.id ?? null;
+          } catch { return null; }
+        },
+        selectSubtitleTrack: async (id) => {
+          try {
+            const api = moviApi();
             const val = id === '' || id == null ? null : (Number.isNaN(Number(id)) ? id : Number(id));
-            if (typeof el.pickSubtitleTrack === 'function') el.pickSubtitleTrack(val);
-            else moviApi().selectSubtitleTrack?.(val);
+            const tracks = api.getSubtitleTracks?.() || [];
+            const targetTrack = val == null ? null : tracks.find(t => String(t.id) === String(val)) || null;
+            let result = true;
+            if (typeof api.selectSubtitleTrack === 'function') {
+              result = await Promise.resolve(api.selectSubtitleTrack(val));
+            } else if (typeof el.pickSubtitleTrack === 'function') {
+              result = await Promise.resolve(el.pickSubtitleTrack(val));
+            }
+            if (val != null && result !== false) {
+              try {
+                if (typeof api.prefetchActiveSubtitleStream === 'function') {
+                  void Promise.resolve(api.prefetchActiveSubtitleStream()).catch(() => {});
+                }
+              } catch {}
+            }
+            return { ok: result !== false, track: targetTrack };
+          } catch {
+            return { ok: false, track: null };
+          }
+        },
+        setSubtitleDelay: (delaySec) => {
+          try {
+            const val = Number(delaySec) || 0;
+            const api = moviApi();
+            el.setSubtitleDelay?.(val);
+            api.setSubtitleDelay?.(val);
+            api.videoRenderer?.setSubtitleDelay?.(val);
+            if (val !== 0 && typeof api.prefetchActiveSubtitleStream === 'function') {
+              void Promise.resolve(api.prefetchActiveSubtitleStream()).catch(() => {});
+            }
+          } catch {}
+        },
+        getSubtitleDelay: () => {
+          try {
+            const api = moviApi();
+            return Number(api.videoRenderer?.getSubtitleDelay?.() ?? api.getSubtitleDelay?.() ?? el.getSubtitleDelay?.() ?? 0);
+          } catch { return 0; }
+        },
+        applySubtitleStyle: (spec, { hidden = false } = {}) => {
+          try {
+            el.style.setProperty('--movi-sub-size-mult', String(spec.sizeMult));
+            el.style.setProperty('--movi-sub-color', spec.color);
+            el.style.setProperty('--movi-sub-bg-rgb', spec.bgRgb);
+            el.style.setProperty('--movi-sub-bg-alpha', String(spec.bgAlpha));
+            el.style.setProperty('--movi-sub-edge', spec.textShadow);
+            if (el._subtitleSettings && typeof el._subtitleSettings === 'object') {
+              el._subtitleSettings.sizeMult = spec.sizeMult;
+              el._subtitleSettings.color = spec.color;
+              el._subtitleSettings.bgAlpha = spec.bgAlpha;
+              el._subtitleSettings.edge = spec.edge;
+            }
+            if (el.shadowRoot) {
+              let subStyle = el.shadowRoot.getElementById('aup-shadow-subs');
+              if (!subStyle) {
+                subStyle = document.createElement('style');
+                subStyle.id = 'aup-shadow-subs';
+                el.shadowRoot.appendChild(subStyle);
+              }
+              subStyle.textContent = hidden
+                ? `.movi-subtitle-overlay { display: none !important; opacity: 0 !important; }`
+                : `
+                  .movi-subtitle-overlay {
+                    display: block !important;
+                    opacity: 1 !important;
+                    padding-bottom: ${spec.moviPaddingBottom} !important;
+                  }
+                  .movi-subtitle-block {
+                    background: ${spec.bgCss} !important;
+                  }
+                  .movi-subtitle-line {
+                    color: ${spec.color} !important;
+                    font-size: calc(clamp(16px, calc(var(--movi-player-width, 100vw) * 0.028), 36px) * ${spec.sizeMult}) !important;
+                    text-shadow: ${spec.textShadow} !important;
+                    background: ${spec.bgCss} !important;
+                  }
+                  img.movi-subtitle-image {
+                    transform: scale(${spec.sizeMult}) !important;
+                    transform-origin: center bottom !important;
+                  }
+                `;
+            }
           } catch {}
         },
         getResolution: () => (el.videoWidth && el.videoHeight ? `${el.videoWidth}×${el.videoHeight}` : 'MKV original'),
@@ -1917,6 +2239,7 @@
         else if (engineName === 'avplayer') adapter = await mountAVPlayerEngine(startSec);
         else throw new Error('Motor desconocido: ' + engineName);
         applyAspectToMedia();
+        applySubtitleAppearance();
       } catch (err) {
         console.warn(`ANTOO Universal Player (${engineName}):`, err);
         await attemptFailover(err?.message || 'Error al iniciar el motor.');
@@ -1990,10 +2313,33 @@
       const label = audioTrackSelect.selectedOptions?.[0]?.textContent || 'Audio actualizado';
       showOsd(`Audio: ${label}`, { side: 'top', durationMs: 1200 });
     };
-    embeddedSubSelect.onchange = () => {
-      adapter?.selectSubtitleTrack?.(embeddedSubSelect.value);
+    embeddedSubSelect.onchange = async () => {
+      const val = embeddedSubSelect.value;
+      embeddedSubNote.hidden = true;
+      if (val) {
+        // Desactivar overlay externo si existía para evitar subtítulos duplicados
+        externalCues = [];
+        subLayer.hidden = true;
+        subSpan.textContent = '';
+        subEnabled = true;
+        prefs.subEnabled = true;
+        savePrefs(prefs);
+        lastEmbeddedSubId = val;
+      }
+      const res = await Promise.resolve(adapter?.selectSubtitleTrack?.(val));
+      if (val && res && res.ok === false) {
+        const isImg = res.track?.subtitleType === 'image' || /pgs|dvd_sub|vobsub|dvb_sub/i.test(String(res.track?.codec || ''));
+        embeddedSubNote.textContent = isImg
+          ? 'Esta pista de subtítulos es de imagen (PGS/VobSub) y este motor no pudo decodificarla. Prueba cambiar a AVPlayer WASM en la pestaña Motor o cargar un archivo .srt/.vtt.'
+          : 'No se pudo activar esta pista de subtítulos en este motor. Prueba otra pista, cambia a AVPlayer WASM o carga un .srt/.vtt.';
+        embeddedSubNote.hidden = false;
+        showOsd('Pista no compatible con este motor', { side: 'top', durationMs: 2200 });
+        refreshEmbeddedTracks();
+        return;
+      }
+      updateSubToggleUI();
       const label = embeddedSubSelect.selectedOptions?.[0]?.textContent || 'Desactivados';
-      showOsd(embeddedSubSelect.value ? `Subtítulos: ${label}` : 'Subtítulos integrados desactivados', { side: 'top', durationMs: 1200 });
+      showOsd(val ? `Subtítulos: ${label}` : 'Subtítulos integrados desactivados', { side: 'top', durationMs: 1200 });
     };
     aspectSelect.onchange = () => setAspect(aspectSelect.value);
     brightRange.oninput = () => setBrightness(Number(brightRange.value));
@@ -2002,10 +2348,29 @@
     };
     subThemeSelect.onchange = () => setSubTheme(subThemeSelect.value);
 
-    subToggleBtn.onclick = () => {
+    subToggleBtn.onclick = async () => {
       subEnabled = !subEnabled;
       prefs.subEnabled = subEnabled;
       savePrefs(prefs);
+      if (!subEnabled) {
+        if (adapter?.getActiveSubtitleTrackId?.() != null) {
+          lastEmbeddedSubId = adapter.getActiveSubtitleTrackId();
+          await Promise.resolve(adapter?.selectSubtitleTrack?.(null));
+          embeddedSubSelect.value = '';
+        }
+      } else if (!externalCues.length) {
+        const tracks = adapter?.getSubtitleTracks?.() || [];
+        if (tracks.length && adapter?.getActiveSubtitleTrackId?.() == null) {
+          const preferred = tracks.find(t => String(t.id) === String(lastEmbeddedSubId))
+            || tracks.find(t => /^es|spa|lat/i.test(String(t.language || t.label || '')))
+            || tracks[0];
+          if (preferred) {
+            lastEmbeddedSubId = preferred.id;
+            embeddedSubSelect.value = String(preferred.id);
+            await Promise.resolve(adapter?.selectSubtitleTrack?.(preferred.id));
+          }
+        }
+      }
       updateSubToggleUI();
       showOsd(subEnabled ? 'Subtítulos activados' : 'Subtítulos desactivados', { side: 'top', durationMs: 900 });
     };
@@ -2020,9 +2385,16 @@
       const file = subFileInput.files?.[0];
       if (!file) return;
       try {
-        const text = await file.text();
+        const buffer = await file.arrayBuffer();
+        const text = core.decodeSubtitleBuffer(buffer);
         const cues = core.parseSubtitles(text, file.name);
         if (!cues.length) throw new Error('No se encontraron líneas válidas de subtítulos.');
+        // Desactivar pista integrada para evitar subtítulos superpuestos
+        if (adapter?.getActiveSubtitleTrackId?.() != null) {
+          await Promise.resolve(adapter?.selectSubtitleTrack?.(null));
+          embeddedSubSelect.value = '';
+        }
+        embeddedSubNote.hidden = true;
         externalCues = cues;
         externalSubName = file.name;
         subEnabled = true;
@@ -2057,16 +2429,20 @@
     };
     nextCancelBtn.onclick = () => { nextCard.hidden = true; };
 
-    // --- Scrubbing en la línea de tiempo (mouse + touch) ---
-    function ratioFromClientX(clientX) {
+    // --- Scrubbing en la línea de tiempo (mouse + touch, compatible con modo horizontal rotado 90°) ---
+    function ratioFromPointerEvent(e) {
       const rect = timelineWrap.getBoundingClientRect();
+      if (isForceLandscape) {
+        if (!rect.height) return 0;
+        return Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      }
       if (!rect.width) return 0;
-      return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      return Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     }
 
-    function updateScrubPreview(clientX) {
+    function updateScrubPreview(e) {
       const dur = adapter?.getDuration?.() || 0;
-      const ratio = ratioFromClientX(clientX);
+      const ratio = ratioFromPointerEvent(e);
       const sec = ratio * dur;
       timelineTooltip.textContent = core.formatTime(sec);
       timelineTooltip.style.left = `${ratio * 100}%`;
@@ -2083,14 +2459,14 @@
       isScrubbing = true;
       timelineWrap.classList.add('is-scrubbing');
       try { timelineWrap.setPointerCapture(e.pointerId); } catch {}
-      const sec = updateScrubPreview(e.clientX);
+      const sec = updateScrubPreview(e);
       adapter?.seekTo?.(sec);
       awakeHud();
     });
 
     on(timelineWrap, 'pointermove', (e) => {
       if (!usesUnifiedControls()) return;
-      const sec = updateScrubPreview(e.clientX);
+      const sec = updateScrubPreview(e);
       if (isScrubbing) adapter?.seekTo?.(sec);
     });
 
@@ -2121,7 +2497,9 @@
       }
       if (!usesUnifiedControls()) return;
       const rect = gestureSurface.getBoundingClientRect();
-      const xRatio = rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
+      const xRatio = isForceLandscape
+        ? (rect.height ? (e.clientY - rect.top) / rect.height : 0.5)
+        : (rect.width ? (e.clientX - rect.left) / rect.width : 0.5);
       dragState = {
         pointerId: e.pointerId,
         startX: e.clientX,
@@ -2144,20 +2522,24 @@
 
     on(gestureSurface, 'pointermove', (e) => {
       if (!dragState || e.pointerId !== dragState.pointerId || isLocked || !usesUnifiedControls()) return;
-      const dx = e.clientX - dragState.startX;
-      const dy = e.clientY - dragState.startY;
+      const rawDx = e.clientX - dragState.startX;
+      const rawDy = e.clientY - dragState.startY;
+      // En modo horizontal rotado 90° horario, "arriba" en el video corresponde a deslizar hacia la derecha (+rawDx)
+      const dx = isForceLandscape ? rawDy : rawDx;
+      const dy = isForceLandscape ? -rawDx : rawDy;
       if (!dragState.dragging && Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx) * 1.4 && dragState.side !== 'center') {
         dragState.dragging = true;
         clearTimeout(holdTimer);
       }
       if (!dragState.dragging) return;
       const rect = gestureSurface.getBoundingClientRect();
+      const verticalSpan = isForceLandscape ? rect.width : rect.height;
       if (dragState.side === 'left') {
-        const nextBright = core.computeGestureDelta(dragState.startVal, dy, rect.height, 40, 150);
+        const nextBright = core.computeGestureDelta(dragState.startVal, dy, verticalSpan, 40, 150);
         setBrightness(nextBright);
         showOsd(`Brillo ${Math.round(nextBright)}%`, { progress: ((nextBright - 40) / 110) * 100, durationMs: 700 });
       } else if (dragState.side === 'right') {
-        const nextVol = core.computeGestureDelta(dragState.startVal, dy, rect.height, 0, 1);
+        const nextVol = core.computeGestureDelta(dragState.startVal, dy, verticalSpan, 0, 1);
         adapter?.setVolume?.(nextVol);
         showOsd(`Volumen ${Math.round(nextVol * 100)}%`, { progress: nextVol * 100, durationMs: 700 });
       }
