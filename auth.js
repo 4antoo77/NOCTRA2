@@ -58,6 +58,7 @@
     silenceMedia(activePlayer);silenceMedia(activePlayer?.player);
     for(const node of frame?.querySelectorAll('audio,video')||[])silenceMedia(node);
     for(const node of activePlayer?.shadowRoot?.querySelectorAll('audio,video')||[])silenceMedia(node);
+    try{await window.antooUniversalPlayer?.stop?.();}catch(e){console.warn('ANTOO PELIS: cierre del reproductor universal:',e);}
     try{await window.antooAVPlayerMain?.stop?.();}catch(e){console.warn('ANTOO PELIS: cierre del reproductor:',e);}
     if(closeRequest!==playRequest)return;
     const qualityRow=$('quality')?.closest('label');
@@ -72,6 +73,7 @@
   window.addEventListener('pagehide',()=>{
     const frame=$('frame-container');
     silenceMedia(activePlayer);silenceMedia(activePlayer?.player);
+    try{window.antooUniversalPlayer?.stop?.();}catch{}
     try{window.antooAVPlayerMain?.stop?.();}catch{}
     for(const node of frame?.querySelectorAll('audio,video')||[])silenceMedia(node);
     for(const node of activePlayer?.shadowRoot?.querySelectorAll('audio,video')||[])silenceMedia(node);
@@ -209,23 +211,37 @@
         ||(navigator.maxTouchPoints>1&&matchMedia('(pointer:coarse)').matches);
       // Esperar a que la sesión anterior quede detenida evita dos motores activos
       // durante la carga de la siguiente película o episodio.
+      try{await window.antooUniversalPlayer?.stop?.();}catch(e){console.warn('ANTOO PELIS: no se pudo detener el reproductor universal:',e);}
       try{await window.antooAVPlayerMain?.stop?.();}catch(e){console.warn('ANTOO PELIS: no se pudo detener AVPlayer antes de reproducir:',e);}
       if(playId!==playRequest)return;
       const dialog=$('player'),hint=dialog.querySelector('.hint');
       $('player-title').textContent=m.title;
       renderPlayerRecommendations(m);
       $('drive-open').href=m.drive||'https://drive.google.com/file/d/'+encodeURIComponent(fileId)+'/view';
-      // El selector externo añadido en pruebas no era parte de Movi Player.
-      // Las pistas reales se eligen desde la configuración integrada (⚙).
       const row=$('quality').closest('label');
       if(row)row.hidden=true;
-      hint.textContent='Preparando Movi Player. Espera unos momentos.';
+      hint.textContent='Preparando reproductor universal. Espera unos momentos.';
       $('frame-container').textContent='Cargando reproductor…';
       if(!dialog.open)dialog.showModal();
       $('retry').onclick=()=>cloudApi.play(m);
       try{
         const signed=await request('/api/play/'+encodeURIComponent('gdrive-'+fileId),{method:'POST'});
         if(playId!==playRequest||!dialog.open)return;
+        if(window.antooUniversalPlayer?.play){
+          const nextEp=window.noctraWatchState?.getNext?.()||null;
+          await window.antooUniversalPlayer.play({
+            url:signed.url,
+            container:$('frame-container'),
+            dialog,
+            hint,
+            media:m,
+            resumeAt,
+            onClose:()=>{if(dialog.open)dialog.close();},
+            onNextEpisode:nextEp?()=>window.noctraWatchState?.playNext?.():null,
+            nextEpisodeTitle:nextEp?(nextEp.episodeTitle||nextEp.title||''):''
+          });
+          return;
+        }
         await loadMovi();
         if(playId!==playRequest)return;
         if(activePlayer){

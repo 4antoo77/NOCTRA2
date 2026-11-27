@@ -1,0 +1,199 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function loadCore() {
+  const sandbox = {
+    console,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Uint8Array,
+    WebAssembly,
+    navigator: { userAgent: 'Mozilla/5.0', maxTouchPoints: 0 },
+    window: {}
+  };
+  sandbox.globalThis = sandbox;
+  const code = fs.readFileSync(path.join(ROOT, 'antoo-player-core.js'), 'utf8');
+  vm.runInNewContext(code, sandbox);
+  return sandbox.window.antooPlayerCore;
+}
+
+test('antoo-player-core: extractExtension handles filenames, titles, URLs with query params, and missing extensions', () => {
+  const core = loadCore();
+  assert.equal(core.extractExtension({ filename: 'Pelicula.2026.1080p.MKV' }), 'mkv');
+  assert.equal(core.extractExtension({ url: 'https://cdn.example.com/stream/video.mp4?token=abc#t=10' }), 'mp4');
+  assert.equal(core.extractExtension({ title: 'Clip.WebM' }), 'webm');
+  assert.equal(core.extractExtension({ url: 'https://api.example.com/api/media/gdrive-12345' }), '');
+});
+
+test('antoo-player-core: detectCapabilities identifies iOS, Android, Safari, and desktop environments', () => {
+  const core = loadCore();
+  const iphone = core.detectCapabilities({
+    navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1', maxTouchPoints: 5 },
+    canPlayType: (mime) => mime.includes('mp4') ? 'probably' : ''
+  });
+  assert.equal(iphone.isIOS, true);
+  assert.equal(iphone.isSafari, true);
+  assert.equal(iphone.isMobile, true);
+  assert.equal(iphone.canPlayMp4, true);
+  assert.equal(iphone.canPlayWebm, false);
+
+  const ipadOS = core.detectCapabilities({
+    navigator: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15', maxTouchPoints: 5 },
+    canPlayType: () => 'probably'
+  });
+  assert.equal(ipadOS.isIOS, true);
+  assert.equal(ipadOS.isMobile, true);
+
+  const android = core.detectCapabilities({
+    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36', maxTouchPoints: 5 },
+    canPlayType: () => 'probably'
+  });
+  assert.equal(android.isAndroid, true);
+  assert.equal(android.isSafari, false);
+  assert.equal(android.isMobile, true);
+});
+
+test('antoo-player-core: chooseEngineOrder picks optimal engine chain with failover across formats and capabilities', () => {
+  const core = loadCore();
+  const fullCaps = { hasWasm: true, canPlayMp4: true, canPlayWebm: true, canPlayMkvNative: false };
+  const iosCaps = { hasWasm: true, canPlayMp4: true, canPlayWebm: false, canPlayMkvNative: false };
+  const noWasmCaps = { hasWasm: false, canPlayMp4: true, canPlayWebm: true, canPlayMkvNative: false };
+
+  // MP4 prefers hardware native first, then movi, then avplayer
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mp4' }, 'auto', fullCaps)), ['native', 'movi', 'avplayer']);
+
+  // MKV or Drive proxy URL without extension prefers movi -> avplayer -> native
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mkv' }, 'auto', fullCaps)), ['movi', 'avplayer', 'native']);
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ url: 'https://api.example.com/api/media/gdrive-abc' }, 'auto', fullCaps)), ['movi', 'avplayer', 'native']);
+
+  // WebM on iOS (no native WebM) falls back to movi -> native -> avplayer
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'clip.webm' }, 'auto', iosCaps)), ['movi', 'native', 'avplayer']);
+
+  // Preferred engine goes first while preserving backup engines
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mp4' }, 'avplayer', fullCaps)), ['avplayer', 'native', 'movi']);
+
+  // No WASM environment falls back cleanly to native only
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mkv' }, 'auto', noWasmCaps)), ['native']);
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mkv' }, 'movi', noWasmCaps)), ['native']);
+});
+
+test('antoo-player-core: nextEngineInChain walks failover sequence and ends with null', () => {
+  const core = loadCore();
+  const chain = ['movi', 'avplayer', 'native'];
+  assert.equal(core.nextEngineInChain(chain, 'movi'), 'avplayer');
+  assert.equal(core.nextEngineInChain(chain, 'avplayer'), 'native');
+  assert.equal(core.nextEngineInChain(chain, 'native'), null);
+  assert.equal(core.nextEngineInChain(chain, 'unknown'), null);
+});
+
+test('antoo-player-core: formatTime and clampSeek handle edge values safely', () => {
+  const core = loadCore();
+  assert.equal(core.formatTime(0), '0:00');
+  assert.equal(core.formatTime(65), '1:05');
+  assert.equal(core.formatTime(3661), '1:01:01');
+  assert.equal(core.formatTime(-5), '0:00');
+  assert.equal(core.formatTime(NaN), '0:00');
+
+  assert.equal(core.clampSeek(-10, 120), 0);
+  assert.equal(core.clampSeek(50, 120), 50);
+  assert.equal(core.clampSeek(130, 120), 119);
+  assert.equal(core.clampSeek(45, 0), 45);
+});
+
+test('antoo-player-core: parseSubtitles supports SRT, WebVTT, ASS and strips formatting tags safely', () => {
+  const core = loadCore();
+
+  const srt = `1\n00:00:01,500 --> 00:00:04,250\n<i>Hola</i> mundo\nSegunda línea\n\n2\n00:00:05,000 --> 00:00:08,000\n<script>alert(1)</script>Texto limpio\n`;
+  const srtCues = core.parseSubtitles(srt, 'demo.srt');
+  assert.equal(srtCues.length, 2);
+  assert.equal(srtCues[0].start, 1.5);
+  assert.equal(srtCues[0].end, 4.25);
+  assert.equal(srtCues[0].text, 'Hola mundo\nSegunda línea');
+  assert.equal(srtCues[1].text, 'alert(1)Texto limpio');
+
+  const vtt = `WEBVTT\n\n00:10.000 --> 00:12.500\nCue WebVTT\n`;
+  const vttCues = core.parseSubtitles(vtt, 'demo.vtt');
+  assert.equal(vttCues.length, 1);
+  assert.equal(vttCues[0].start, 10);
+  assert.equal(vttCues[0].end, 12.5);
+  assert.equal(vttCues[0].text, 'Cue WebVTT');
+
+  const ass = `[Script Info]\nTitle: Demo\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:02.00,0:00:05.50,Default,,0,0,0,,{\\an8}Hola\\Nmundo, con coma\n`;
+  const assCues = core.parseSubtitles(ass, 'demo.ass');
+  assert.equal(assCues.length, 1);
+  assert.equal(assCues[0].start, 2);
+  assert.equal(assCues[0].end, 5.5);
+  assert.equal(assCues[0].text, 'Hola\nmundo, con coma');
+});
+
+test('antoo-player-core: getActiveSubtitleText applies positive and negative sync offsets accurately', () => {
+  const core = loadCore();
+  const cues = [
+    { start: 10, end: 15, text: 'Primera frase' },
+    { start: 12, end: 16, text: 'Frase superpuesta' },
+    { start: 20, end: 24, text: 'Tercera frase' }
+  ];
+
+  assert.equal(core.getActiveSubtitleText(cues, 9.9, 0), '');
+  assert.equal(core.getActiveSubtitleText(cues, 10.5, 0), 'Primera frase');
+  assert.equal(core.getActiveSubtitleText(cues, 13.0, 0), 'Primera frase\nFrase superpuesta');
+
+  // +1s offset delays subtitle display by 1 second (at t=10.5, adjusted=9.5 -> hidden; at t=11.5, adjusted=10.5 -> visible)
+  assert.equal(core.getActiveSubtitleText(cues, 10.5, 1), '');
+  assert.equal(core.getActiveSubtitleText(cues, 11.5, 1), 'Primera frase');
+
+  // -1s offset advances subtitle display by 1 second (at t=19.2, adjusted=20.2 -> Tercera frase)
+  assert.equal(core.getActiveSubtitleText(cues, 19.2, -1), 'Tercera frase');
+});
+
+test('antoo-player-core: computeGestureDelta clamps brightness and volume smoothly', () => {
+  const core = loadCore();
+  // Swiping up (negative deltaY) increases value
+  const up = core.computeGestureDelta(0.5, -100, 400, 0, 1, 1);
+  assert.equal(up, 0.75);
+  // Clamps at max
+  assert.equal(core.computeGestureDelta(0.9, -300, 400, 0, 1, 1.25), 1);
+  // Clamps at min
+  assert.equal(core.computeGestureDelta(0.2, 300, 400, 0, 1, 1.25), 0);
+});
+
+test('watch-state.js exposes getNext and playNext for Universal Player auto-next episode card', () => {
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Map,
+    JSON,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    localStorage: { getItem: () => null, setItem() {} },
+    document: { getElementById: () => null, querySelectorAll: () => [], createElement: () => ({ setAttribute() {}, append() {}, style: {} }) },
+    window: { addEventListener() {} }
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'watch-state.js'), 'utf8'), sandbox);
+  const ws = sandbox.window.noctraWatchState;
+  assert.equal(typeof ws.getNext, 'function');
+  assert.equal(typeof ws.playNext, 'function');
+
+  const ep1 = { fileId: 'ep1', title: 'Ep 1' };
+  const ep2 = { fileId: 'ep2', title: 'Ep 2', episodeTitle: 'El Regreso' };
+  ws.setQueue([ep1, ep2], ep1, 'Mi Serie', '1');
+  assert.deepEqual(ws.getNext(), ep2);
+  ws.setQueue([ep1, ep2], ep2, 'Mi Serie', '1');
+  assert.equal(ws.getNext(), null);
+});

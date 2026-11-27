@@ -148,8 +148,12 @@
    if(active){save(true);clearInterval(timer);timer=0;active=null;}
    clearOverlay();
  }
+ function getNext(){
+   if(!queue||queue.index+1>=queue.items.length)return null;
+   return queue.items[queue.index+1]||null;
+ }
  window.addEventListener('pagehide',()=>save(true));
- window.noctraWatchState={render,decorateCards,progressElement,getResumeAt,setQueue,attach,detach,syncFromServer,readPlayerMetrics,reportError(media,code='PLAYER_ERROR'){sendEvent('error',media,code);},resume(media){
+ window.noctraWatchState={render,decorateCards,progressElement,getResumeAt,getNext,playNext:next,setQueue,attach,detach,syncFromServer,readPlayerMetrics,reportError(media,code='PLAYER_ERROR'){sendEvent('error',media,code);},resume(media){
    const item=read().find(x=>String(x.fileId)===String(media?.fileId));
    if(media)window.noctraCloud?.play(media,{resumeAt:Number(item?.position)||0});
  }};
