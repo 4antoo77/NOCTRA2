@@ -81,7 +81,7 @@
     if(!validApi)throw Error('Falta configurar la URL del Worker en config.js.');
     const headers={'Content-Type':'application/json',...(opts.headers||{})};
     if(token)headers.Authorization='Bearer '+token;
-    const response=await fetch(root+path,{method:opts.method||'GET',headers,body:opts.body===undefined?undefined:JSON.stringify(opts.body),cache:'no-store',mode:'cors'});
+    const response=await fetch(root+path,{method:opts.method||'GET',headers,body:opts.body===undefined?undefined:JSON.stringify(opts.body),cache:'no-store',mode:'cors',keepalive:Boolean(opts.keepalive)});
     let data={};try{data=await response.json();}catch{}
     if(!response.ok)throw Error(data.error||'Error de conexión ('+response.status+').');return data;
   }
@@ -189,7 +189,7 @@
         throw e;
       }
       let fav;try{fav=new Set(JSON.parse(localStorage.getItem('noctra2.favorites')||'[]'));}catch{fav=new Set();}
-      cloud=data.movies.map(m=>({...m,saved:fav.has(m.fileId)}));
+      cloud=data.movies.map(m=>({...m,variants:Array.isArray(m.variants)?m.variants:[],saved:fav.has(m.fileId)}));
       window.noctraWatchState?.render?.();
       if(typeof window.noctraShowLibrary==='function')window.noctraShowLibrary();
       else {window.serverMovies=[...cloud];if(typeof render==='function')render();}
@@ -265,7 +265,9 @@
           if(volumeTap&&(getMoviMuted()||getMoviVolume()<=0))setTimeout(restoreMoviAudio,0);
         },true);
 
-        ['controls','autoplay','playsinline','resume','fastseek','subtitlepicker'].forEach(a=>el.setAttribute(a,''));
+        const moviAttrs=['controls','autoplay','playsinline','fastseek','subtitlepicker'];
+        if(!window.noctraWatchState)moviAttrs.push('resume');
+        moviAttrs.forEach(a=>el.setAttribute(a,''));
         el.setAttribute('spinnerdelay','0');
         // Recupera la configuración original de Movi usada para el MKV.
         // No forzar primero "native": puede limitar el acceso a las pistas muxed.
@@ -274,7 +276,7 @@
         el.setAttribute('theme','dark');
         el.setAttribute('persist','speed audiolang subtitlelang');
         el.setAttribute('persistkey','noctra2-cine');
-        el.setAttribute('resumekey','noctra2-'+fileId);
+        if(!window.noctraWatchState)el.setAttribute('resumekey','noctra2-'+fileId);
         el.setAttribute('title',m.title||'ANTOO PELIS');
         el.setAttribute('showtitle','');el.setAttribute('titlemode','both back');
         el.style.cssText='display:block;width:100%;height:100%;min-height:230px;background:#000';
@@ -357,7 +359,19 @@
         if(typeof toast==='function')toast(message);
       }
     },
-    saveFavorite(m){m.saved=!m.saved;let x=[];try{x=JSON.parse(localStorage.getItem('noctra2.favorites')||'[]');}catch{}const s=new Set(x);m.saved?s.add(m.fileId):s.delete(m.fileId);localStorage.setItem('noctra2.favorites',JSON.stringify([...s]));if(typeof render==='function')render();},
+    saveFavorite(m){
+      const nextSaved=!m.saved;
+      m.saved=nextSaved;
+      const fid=String(m.fileId||'');
+      if(fid){
+        for(const item of cloud)if(String(item.fileId||'')===fid)item.saved=nextSaved;
+        for(const item of window.serverMovies||[])if(String(item.fileId||'')===fid)item.saved=nextSaved;
+      }
+      let x=[];try{x=JSON.parse(localStorage.getItem('noctra2.favorites')||'[]');}catch{}
+      const s=new Set(x);nextSaved?s.add(m.fileId):s.delete(m.fileId);
+      localStorage.setItem('noctra2.favorites',JSON.stringify([...s]));
+      if(typeof render==='function')render();
+    },
     async logout(){try{await request('/api/logout',{method:'POST'});}catch{}clearSession();token='';location.reload();}
   };
   window.noctraCloud=cloudApi;
@@ -462,7 +476,7 @@
       </section>
       <section class="admin-panel" data-admin-panel="users" hidden>
         <div class="admin-panel-heading"><div><h3>Cuentas de acceso</h3><p>Crea usuarios con nombre y contraseña, sin correo electrónico.</p></div></div>
-        <div class="admin-user-create"><h4>Crear cuenta</h4><form id="new-user-form"><label>Nombre de usuario<input id="new-username" required minlength="3" maxlength="32" autocomplete="off" placeholder="Ejemplo: amigo1"></label><label>Contraseña temporal<input id="new-password" type="password" required minlength="4" autocomplete="new-password" placeholder="Mínimo 4 caracteres"></label><button class="primary" type="submit">＋ Crear usuario</button></form><p class="admin-error" id="admin-error" role="alert"></p></div>
+        <div class="admin-user-create"><h4>Crear cuenta</h4><form id="new-user-form"><label>Nombre de usuario<input id="new-username" required minlength="3" maxlength="32" autocomplete="off" placeholder="Ejemplo: amigo1"></label><label>Contraseña temporal<input id="new-password" type="password" required minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></label><button class="primary" type="submit">＋ Crear usuario</button></form><p class="admin-error" id="admin-error" role="alert"></p></div>
         <div class="admin-user-list"><h4>Usuarios existentes</h4><div id="admin-users"></div></div>
       </section>
       <section class="admin-panel" data-admin-panel="suggestions" hidden>
@@ -480,7 +494,7 @@
       <section class="admin-panel" data-admin-panel="settings" hidden>
         <div class="admin-panel-heading"><div><h3>Ajustes de la página</h3><p>Herramientas generales disponibles para la cuenta administradora.</p></div></div>
         <div id="admin-settings-slot"></div>
-      </section>`;document.body.append(d);setupAdminNav(d);d.querySelector('.close').onclick=()=>d.close();d.querySelector('#new-user-form').onsubmit=async e=>{e.preventDefault();const er=$('admin-error');er.textContent='';try{await request('/api/admin/users',{method:'POST',body:{username:$('new-username').value.trim(),password:$('new-password').value}});e.target.reset();er.textContent='Usuario creado.';await listUsers();}catch(ex){er.textContent=ex.message;}};d.querySelector('#publish-scan').onclick=async()=>{const er=$('admin-catalog-error');er.textContent='';const local=typeof movies!=='undefined'?movies:[];const scanned=window.noctraScanLibrary||[];const all=[...cloud,...local,...scanned];if(!all.length){er.textContent='Primero conecta Drive o importa un catálogo.';return;}if(!confirm('¿Publicar '+all.length+' entradas de catálogo compartido? Las cuentas podrán ver sus títulos.'))return;try{const r=await request('/api/admin/catalog',{method:'PUT',body:{movies:all}});await cloudApi.reloadCatalog();void window.noctraMetadataAdmin?.autoStart?.(cloudApi,request);er.textContent=r.count+' archivos publicados. ANTOO PELIS completará sus metadatos automáticamente.';}catch(ex){er.textContent=ex.message;}};d.querySelector('#refresh-cloud').onclick=()=>cloudApi.reloadCatalog().catch(e=>$('admin-catalog-error').textContent=e.message);d.querySelector('#cloud-json').onchange=async e=>{const er=$('admin-catalog-error');try{const f=e.target.files[0];if(!f)return;if(f.size>1000000)throw Error('El catálogo es demasiado grande.');const j=JSON.parse(await f.text());const a=Array.isArray(j)?j:j.movies;if(!Array.isArray(a))throw Error('JSON incorrecto.');if(!confirm('¿Sustituir el catálogo compartido por '+a.length+' películas?'))return;const r=await request('/api/admin/catalog',{method:'PUT',body:{movies:a}});await cloudApi.reloadCatalog();void window.noctraMetadataAdmin?.autoStart?.(cloudApi,request);er.textContent=r.count+' películas importadas. Se buscarán sus metadatos automáticamente.';}catch(ex){er.textContent=ex.message;}finally{e.target.value='';}};}
+      </section>`;document.body.append(d);setupAdminNav(d);d.querySelector('.close').onclick=()=>d.close();d.querySelector('#new-user-form').onsubmit=async e=>{e.preventDefault();const er=$('admin-error');er.textContent='';try{await request('/api/admin/users',{method:'POST',body:{username:$('new-username').value.trim(),password:$('new-password').value}});e.target.reset();er.textContent='Usuario creado.';await listUsers();}catch(ex){er.textContent=ex.message;}};d.querySelector('#publish-scan').onclick=async()=>{const er=$('admin-catalog-error');er.textContent='';const local=typeof movies!=='undefined'?movies:[];const scanned=window.noctraScanLibrary||[];const source=scanned.length?[...scanned,...local]:[...local,...cloud];const seen=new Set();const all=[];for(const item of source){const id=String(item?.fileId||((typeof driveId==='function'&&item?.drive)?driveId(item.drive):'')||item?.id||'');if(!id||seen.has(id))continue;seen.add(id);all.push(item);}if(!all.length){er.textContent='Primero conecta Drive o importa un catálogo.';return;}if(!confirm('¿Publicar '+all.length+' entradas de catálogo compartido? Las cuentas podrán ver sus títulos.'))return;try{const r=await request('/api/admin/catalog',{method:'PUT',body:{movies:all}});await cloudApi.reloadCatalog();void window.noctraMetadataAdmin?.autoStart?.(cloudApi,request);er.textContent=r.count+' archivos publicados. ANTOO PELIS completará sus metadatos automáticamente.';}catch(ex){er.textContent=ex.message;}};d.querySelector('#refresh-cloud').onclick=()=>cloudApi.reloadCatalog().catch(e=>$('admin-catalog-error').textContent=e.message);d.querySelector('#cloud-json').onchange=async e=>{const er=$('admin-catalog-error');try{const f=e.target.files[0];if(!f)return;if(f.size>1000000)throw Error('El catálogo es demasiado grande.');const j=JSON.parse(await f.text());const a=Array.isArray(j)?j:j.movies;if(!Array.isArray(a))throw Error('JSON incorrecto.');if(!confirm('¿Sustituir el catálogo compartido por '+a.length+' películas?'))return;const r=await request('/api/admin/catalog',{method:'PUT',body:{movies:a}});await cloudApi.reloadCatalog();void window.noctraMetadataAdmin?.autoStart?.(cloudApi,request);er.textContent=r.count+' películas importadas. Se buscarán sus metadatos automáticamente.';}catch(ex){er.textContent=ex.message;}finally{e.target.value='';}};}
     window.noctraDriveAdmin?.mount(d.querySelector('#admin-drive-slot'));
     window.noctraMetadataAdmin?.mount(d.querySelector('#admin-metadata-slot'),cloudApi,request);
     const localSettings=$('settings-dialog')?.querySelector('.settings-section:first-of-type');
@@ -542,7 +556,7 @@
     const avatarField=document.createElement('label');avatarField.className='antoo-avatar-editor';avatarField.textContent='Imagen de perfil (URL HTTPS)';
     const avatarInput=document.createElement('input');avatarInput.type='url';avatarInput.placeholder='https://ejemplo.com/foto.jpg';avatarInput.value=avatarFor(u.username);
     const saveAvatar=document.createElement('button');saveAvatar.type='button';saveAvatar.textContent='Guardar foto';saveAvatar.onclick=async()=>{const v=avatarInput.value.trim();if(v&&!/^https:\/\//i.test(v)){$('admin-error').textContent='La imagen debe usar una URL HTTPS.';return;}saveAvatar.disabled=true;try{await request('/api/admin/users/'+u.id,{method:'PATCH',body:{avatarUrl:v}});setAvatar(u.username,v);u.avatarUrl=v;$('admin-error').textContent='Foto guardada. La cuenta ya puede cargarla.';if(me?.username===u.username){me.avatarUrl=v;document.querySelector('.antoo-profile-trigger')?.replaceChildren(avatarNode(u.username),document.createTextNode(u.username));}}catch(e){$('admin-error').textContent='No se pudo guardar la foto: '+e.message;}finally{saveAvatar.disabled=false;}};
-    avatarField.append(avatarInput,saveAvatar);row.append(avatarField);if(u.role!=='admin'){const actions=document.createElement('div');actions.className='admin-actions';const block=document.createElement('button');block.textContent=u.disabled?'Reactivar':'Desactivar';block.onclick=async()=>{try{await request('/api/admin/users/'+u.id,{method:'PATCH',body:{disabled:!u.disabled}});await listUsers();}catch(e){$('admin-error').textContent=e.message;}};const pass=document.createElement('button');pass.textContent='Cambiar contraseña';pass.onclick=async()=>{const p=prompt('Nueva contraseña para '+u.username+' (12 caracteres mínimo):');if(p===null)return;try{await request('/api/admin/users/'+u.id,{method:'PATCH',body:{password:p}});$('admin-error').textContent='Contraseña actualizada. Sesiones anteriores cerradas.';}catch(e){$('admin-error').textContent=e.message;}};actions.append(block,pass);row.append(actions);}box.append(row);}}catch(e){box.textContent=e.message;}}
+    avatarField.append(avatarInput,saveAvatar);row.append(avatarField);if(u.role!=='admin'){const actions=document.createElement('div');actions.className='admin-actions';const block=document.createElement('button');block.textContent=u.disabled?'Reactivar':'Desactivar';block.onclick=async()=>{try{await request('/api/admin/users/'+u.id,{method:'PATCH',body:{disabled:!u.disabled}});await listUsers();}catch(e){$('admin-error').textContent=e.message;}};const pass=document.createElement('button');pass.textContent='Cambiar contraseña';pass.onclick=async()=>{const p=prompt('Nueva contraseña para '+u.username+' (8 caracteres mínimo):');if(p===null)return;try{await request('/api/admin/users/'+u.id,{method:'PATCH',body:{password:p}});$('admin-error').textContent='Contraseña actualizada. Sesiones anteriores cerradas.';}catch(e){$('admin-error').textContent=e.message;}};actions.append(block,pass);row.append(actions);}box.append(row);}}catch(e){box.textContent=e.message;}}
   setupSuggestionUI();
   init();
 })();

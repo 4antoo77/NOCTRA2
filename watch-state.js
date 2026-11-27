@@ -9,28 +9,55 @@
  function write(items){try{localStorage.setItem(storageKey(),JSON.stringify(items.slice(0,100)));}catch(e){console.warn('ANTOO PELIS: no se pudo guardar el progreso.',e);}}
  const mediaId=m=>'gdrive-'+String(m?.fileId||'');
  function api(){return window.noctraCloud?.request;}
+ function readPlayerMetrics(player,timeScale){
+   let rawPos=0,rawDur=0,status=0,ended=false;
+   try{
+     rawPos=typeof player.getCurrentTime==='function'?Number(player.getCurrentTime()):Number(player.currentTime);
+     rawDur=typeof player.getDuration==='function'?Number(player.getDuration()):Number(player.duration);
+     status=Number(player.getStatus?.()??0);
+     ended=Boolean(player.ended);
+   }catch{}
+   const scale=Number(timeScale)||1;
+   const position=Number.isFinite(rawPos)?rawPos/scale:NaN;
+   const duration=Number.isFinite(rawDur)&&rawDur>0?rawDur/scale:0;
+   return {position,duration,status,ended};
+ }
+ function markSynced(fileId){
+   const list=read();
+   let changed=false;
+   for(const item of list){
+     if(String(item.fileId)===String(fileId)&&item.dirty){item.dirty=false;changed=true;}
+   }
+   if(changed)write(list);
+ }
  async function syncFromServer(){
    if(!window.noctraCloud?.user||!api())return;
    if(syncing)return syncing;
    syncing=(async()=>{
      try{
        const data=await api()('/api/watch/progress');
-       const remote=Array.isArray(data.progress)?data.progress:[],local=read(),byId=new Map(remote.map(x=>[String(x.fileId),x]));
-       for(const item of local){const id=String(item.fileId),server=byId.get(id);if(!server||Number(item.updated||0)>Number(server.updated||0)){
-         await api()('/api/watch/progress',{method:'POST',body:{mediaId:'gdrive-'+id,position:Number(item.position)||0,duration:Number(item.duration)||0}});
-         byId.set(id,item);
-       }}
-       const merged=[...byId.entries()].map(([fileId,x])=>({fileId,position:Number(x.position)||0,duration:Number(x.duration)||0,updated:Number(x.updated)||Date.now()})).filter(x=>x.position>0&&!(x.duration>0&&x.position/x.duration>=.96)).sort((a,b)=>b.updated-a.updated).slice(0,100);
+       const remote=Array.isArray(data.progress)?data.progress:[],local=read(),byId=new Map(remote.map(x=>[String(x.fileId),{...x,dirty:false}]));
+       for(const item of local){
+         const id=String(item.fileId),server=byId.get(id);
+         // Solo volver a subir al servidor si el registro existe en el servidor y el local es más reciente,
+         // o si fue guardado offline (dirty) y nunca se confirmó en el servidor.
+         // Si ya se había sincronizado y el servidor lo borró, significa que se completó en otro dispositivo.
+         const shouldPush=server?(Number(item.updated||0)>Number(server.updated||0)):Boolean(item.dirty);
+         if(shouldPush){
+           await api()('/api/watch/progress',{method:'POST',body:{mediaId:'gdrive-'+id,position:Number(item.position)||0,duration:Number(item.duration)||0}});
+           byId.set(id,{...item,dirty:false});
+         }
+       }
+       const merged=[...byId.entries()].map(([fileId,x])=>({fileId,position:Math.round(Number(x.position)||0),duration:Math.round(Number(x.duration)||0),updated:Number(x.updated)||Date.now(),dirty:false})).filter(x=>x.position>0&&!(x.duration>0&&x.position/x.duration>=.96)).sort((a,b)=>b.updated-a.updated).slice(0,100);
        write(merged);lastSync=Date.now();render();
      }catch(e){console.warn('ANTOO PELIS: no se pudo sincronizar el progreso.',e);}
      finally{syncing=null;}
    })();return syncing;
  }
- function sendEvent(type,media,errorCode=''){
+ function sendEvent(type,media,errorCode='',keepalive=false){
    const send=api();if(!send||!media?.fileId)return;
-   void send('/api/watch/event',{method:'POST',body:{type,mediaId:mediaId(media),...(type==='error'?{errorCode}:{})}}).catch(e=>console.warn('ANTOO PELIS: no se pudo registrar la actividad.',e));
+   void send('/api/watch/event',{method:'POST',keepalive,body:{type,mediaId:mediaId(media),...(type==='error'?{errorCode}:{})}}).catch(e=>console.warn('ANTOO PELIS: no se pudo registrar la actividad.',e));
  }
- const escapeHTML=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function progressEntry(fileId){
    return read().find(x=>String(x.fileId)===String(fileId));
  }
@@ -69,25 +96,36 @@
  function save(force=false){
    if(!active)return;
    const now=Date.now();if(!force&&now-lastSaved<9000)return;
-   let position=0,duration=0;
-   try{position=Number(active.player.currentTime)/active.timeScale;duration=Number(active.player.getDuration?.())/active.timeScale;}catch{}
+   const {position,duration}=readPlayerMetrics(active.player,active.timeScale);
    if(!Number.isFinite(position)||position<1)return;
    lastSaved=now;
-   const list=read().filter(x=>String(x.fileId)!==String(active.media.fileId));
-   if(duration>0&&position/duration>=.96){write(list);render();if(!active.completed){active.completed=true;sendEvent('complete',active.media);void api()?.('/api/watch/progress',{method:'POST',body:{mediaId:mediaId(active.media),position,duration,completed:true}}).catch(()=>{});}return;}
-   list.unshift({fileId:String(active.media.fileId),position:Math.round(position),duration:Math.round(duration),updated:now});
+   const fileId=String(active.media.fileId);
+   const list=read().filter(x=>String(x.fileId)!==fileId);
+   if(duration>0&&position/duration>=.96){
+     write(list);render();
+     if(!active.completed){
+       active.completed=true;
+       sendEvent('complete',active.media,'',force);
+       void api()?.('/api/watch/progress',{method:'POST',keepalive:force,body:{mediaId:mediaId(active.media),position:Math.round(position),duration:Math.round(duration),completed:true}}).catch(()=>{});
+     }
+     return;
+   }
+   list.unshift({fileId,position:Math.round(position),duration:Math.round(duration),updated:now,dirty:true});
    write(list);render();
-   if(force||now-lastSync>15000){lastSync=now;void api()?.('/api/watch/progress',{method:'POST',body:{mediaId:mediaId(active.media),position,duration}}).catch(e=>console.warn('ANTOO PELIS: no se pudo guardar el progreso en el servidor.',e));}
+   if(force||now-lastSync>15000){
+     lastSync=now;
+     const req=api()?.('/api/watch/progress',{method:'POST',keepalive:force,body:{mediaId:mediaId(active.media),position:Math.round(position),duration:Math.round(duration)}});
+     if(req)void req.then(()=>markSynced(fileId)).catch(e=>console.warn('ANTOO PELIS: no se pudo guardar el progreso en el servidor.',e));
+   }
  }
  function update(){
    if(!active)return;
    save();
-   const p=active.player;let position=0,duration=0,status=0;
-   try{position=Number(p.currentTime)/active.timeScale;duration=Number(p.getDuration?.())/active.timeScale;status=Number(p.getStatus?.());}catch{}
+   const {position,duration,status,ended}=readPlayerMetrics(active.player,active.timeScale);
    const hasNext=!!queue&&String(queue.items[queue.index]?.fileId)===String(active.media.fileId)&&queue.index+1<queue.items.length;
    if(!hasNext||!overlay)return;
-   const remaining=duration-position;
-   const shouldShow=status===7||(Number.isFinite(remaining)&&remaining>0&&remaining<=90);
+   const remaining=duration>0?duration-position:NaN;
+   const shouldShow=status===7||ended||(Number.isFinite(remaining)&&remaining>0&&remaining<=90);
    overlay.hidden=!shouldShow;
    if(shouldShow){
      const nextItem=queue.items[queue.index+1];
@@ -111,7 +149,7 @@
    clearOverlay();
  }
  window.addEventListener('pagehide',()=>save(true));
- window.noctraWatchState={render,decorateCards,progressElement,getResumeAt,setQueue,attach,detach,syncFromServer,reportError(media,code='PLAYER_ERROR'){sendEvent('error',media,code);},resume(media){
+ window.noctraWatchState={render,decorateCards,progressElement,getResumeAt,setQueue,attach,detach,syncFromServer,readPlayerMetrics,reportError(media,code='PLAYER_ERROR'){sendEvent('error',media,code);},resume(media){
    const item=read().find(x=>String(x.fileId)===String(media?.fileId));
    if(media)window.noctraCloud?.play(media,{resumeAt:Number(item?.position)||0});
  }};

@@ -8,8 +8,21 @@ const makeToken = () => { const a = crypto.getRandomValues(new Uint8Array(32)); 
 const b64url = data => btoa(String.fromCharCode(...data)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const hex = data => [...new Uint8Array(data)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const sha256 = async s => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
-function passValid(p){return typeof p==='string' && p.length>=4 && p.length<=128;}
+function loginPassValid(p){return typeof p==='string' && p.length>=4 && p.length<=128;}
+function passValid(p){return typeof p==='string' && p.length>=8 && p.length<=128;}
 function userValid(u){return typeof u==='string' && /^[a-zA-Z][a-zA-Z0-9_-]{2,31}$/.test(u);}
+function timingSafeEqualStr(a,b){
+  const sa=String(a??''),sb=String(b??'');
+  const len=Math.max(sa.length,sb.length);
+  let diff=sa.length^sb.length;
+  for(let i=0;i<len;i++)diff|=(sa.charCodeAt(i)||0)^(sb.charCodeAt(i)||0);
+  return diff===0;
+}
+class HttpError extends Error{constructor(status,message){super(message);this.status=status;}}
+function safeDecodeParam(raw){
+  try{return decodeURIComponent(raw);}
+  catch{throw new HttpError(400,'Parámetro de ruta inválido.');}
+}
 async function hashPassword(password, salt){
   const key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);
   const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode(salt),iterations:100000,hash:'SHA-256'},key,256);
@@ -19,21 +32,80 @@ async function createPassword(p){const salt=makeToken();return {salt,hash:await 
 async function verifyPassword(p,u){
   const computed=await hashPassword(p,u?.salt||'unmatched-password-salt');
   const actual=u?.password_hash||'0'.repeat(64);
-  let diff=0; for(let i=0;i<64;i++)diff |= computed.charCodeAt(i) ^ actual.charCodeAt(i);
-  return diff===0 && !!u;
+  return timingSafeEqualStr(computed,actual) && !!u;
 }
 const json=(body,status=200,headers={})=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
 const fail=(s,code=400)=>json({error:s},code);
-async function input(req){ const l=Number(req.headers.get('content-length')||0);if(l>1e6)throw Error('Solicitud demasiado grande');const s=await req.text();if(s.length>1e6)throw Error('Solicitud demasiado grande');return JSON.parse(s||'{}'); }
-async function getUser(req,db){const header=req.headers.get('Authorization')||'';const token=header.startsWith('Bearer ')?header.slice(7):'';if(!/^[A-Za-z0-9_-]{40,50}$/.test(token))return null;const tokenHash=await sha256(token);return db.prepare('SELECT u.id,u.username,u.role,u.disabled,u.avatar_url AS avatarUrl,s.token_hash,s.expires_at FROM sessions s JOIN users u ON s.user_id=u.id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled=0').bind(tokenHash,now()).first();}
+async function input(req){
+  const l=Number(req.headers.get('content-length')||0);
+  if(l>1e6)throw new HttpError(413,'Solicitud demasiado grande');
+  const s=await req.text();
+  if(s.length>1e6)throw new HttpError(413,'Solicitud demasiado grande');
+  if(!s)return {};
+  try{
+    const parsed=JSON.parse(s);
+    if(parsed===null||typeof parsed!=='object')throw new HttpError(400,'Formato JSON inválido.');
+    return parsed;
+  }catch(e){
+    if(e instanceof HttpError)throw e;
+    throw new HttpError(400,'Formato JSON inválido.');
+  }
+}
+let avatarColumnChecked=false;
+async function ensureUserAvatarColumn(db){
+  if(avatarColumnChecked)return;
+  try{
+    const cols=(await db.prepare('PRAGMA table_info(users)').all()).results||[];
+    if(!cols.some(c=>c.name==='avatar_url')){
+      await db.prepare("ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''").run();
+    }
+    avatarColumnChecked=true;
+  }catch(e){console.warn('No se pudo comprobar users.avatar_url:',e);}
+}
+async function getUser(req,db){
+  await ensureUserAvatarColumn(db);
+  const header=req.headers.get('Authorization')||'';
+  const token=header.startsWith('Bearer ')?header.slice(7):'';
+  if(!/^[A-Za-z0-9_-]{40,50}$/.test(token))return null;
+  const tokenHash=await sha256(token);
+  return db.prepare('SELECT u.id,u.username,u.role,u.disabled,u.avatar_url AS avatarUrl,s.token_hash,s.expires_at FROM sessions s JOIN users u ON s.user_id=u.id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled=0').bind(tokenHash,now()).first();
+}
 const publicUser=u=>({id:u.id,username:u.username,role:u.role,avatarUrl:u.avatarUrl||u.avatar_url||''});
 function checkOrigin(req,env){const o=req.headers.get('Origin');return !o || o===env.PAGES_ORIGIN;}
-function cors(req,env,headers={}){const origin=req.headers.get('Origin');if(origin && origin===env.PAGES_ORIGIN){headers['Access-Control-Allow-Origin']=origin;headers['Vary']='Origin';headers['Access-Control-Allow-Methods']='GET,POST,PUT,PATCH,OPTIONS';headers['Access-Control-Allow-Headers']='Content-Type, Authorization';headers['Access-Control-Max-Age']='600';}return headers;}
+function cors(req,env,headers={}){const origin=req.headers.get('Origin');if(origin && origin===env.PAGES_ORIGIN){headers['Access-Control-Allow-Origin']=origin;headers['Vary']='Origin';headers['Access-Control-Allow-Methods']='GET,POST,PUT,PATCH,OPTIONS';headers['Access-Control-Allow-Headers']='Content-Type, Authorization, Range';headers['Access-Control-Expose-Headers']='Content-Length, Content-Range, Accept-Ranges, Content-Type, ETag';headers['Access-Control-Max-Age']='600';}return headers;}
 async function limiter(db,key){const t=now();const x=await db.prepare('SELECT failures,window_start FROM attempts WHERE attempt_key=?').bind(key).first();if(x&&x.failures>=6 && t-x.window_start<900)return false;if(x && t-x.window_start>=900)await db.prepare('DELETE FROM attempts WHERE attempt_key=?').bind(key).run();return true;}
 async function penalize(db,key){const t=now();await db.prepare('INSERT INTO attempts(attempt_key,failures,window_start) VALUES(?,1,?) ON CONFLICT(attempt_key) DO UPDATE SET failures=CASE WHEN ?-window_start>900 THEN 1 ELSE failures+1 END,window_start=CASE WHEN ?-window_start>900 THEN ? ELSE window_start END').bind(key,t,t,t,t).run();}
-async function login(db,req){const {username,password,remember}=await input(req);if(!userValid(username)||!passValid(password))return fail('Credenciales incorrectas',401);const key=await sha256((req.headers.get('CF-Connecting-IP')||'unknown')+':'+username.toLowerCase());if(!await limiter(db,key))return fail('Demasiados intentos. Vuelve a intentarlo en 15 minutos.',429);const u=await db.prepare('SELECT * FROM users WHERE username=?').bind(username).first();if(!await verifyPassword(password,u) || u.disabled){await penalize(db,key);return fail('Credenciales incorrectas',401);}await db.prepare('DELETE FROM attempts WHERE attempt_key=?').bind(key).run();const token=makeToken(), th=await sha256(token), lifetime=remember===true?30*24*3600:12*3600, exp=now()+lifetime;await db.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').bind(th,u.id,exp).run();return json({token,user:publicUser(u),expiresAt:exp});}
-async function setup(db,req,env){const exists=await db.prepare("SELECT 1 FROM users WHERE role='admin' LIMIT 1").first();if(exists)return fail('El administrador ya está configurado.',409);const v=await input(req);if(!env.BOOTSTRAP_SECRET || v.bootstrapSecret!==env.BOOTSTRAP_SECRET)return fail('Código de inicialización incorrecto.',403);if(!userValid(v.username)||!passValid(v.password))return fail('Usuario de 3–32 caracteres y contraseña de al menos 12.',400);const p=await createPassword(v.password);await db.prepare("INSERT INTO users(username,password_hash,salt,role,created_at) VALUES(?,?,?,'admin',?)").bind(v.username,p.hash,p.salt,now()).run();return json({ok:true,message:'Administrador creado. Inicia sesión.'},201);}
-async function users(db){const r=await db.prepare('SELECT id,username,role,disabled,avatar_url AS avatarUrl,created_at FROM users ORDER BY id').all();return json({users:r.results||[]});}
+async function login(db,req){
+  await ensureUserAvatarColumn(db);
+  const {username,password,remember}=await input(req);
+  if(!userValid(username)||!loginPassValid(password))return fail('Credenciales incorrectas',401);
+  const key=await sha256((req.headers.get('CF-Connecting-IP')||'unknown')+':'+username.toLowerCase());
+  if(!await limiter(db,key))return fail('Demasiados intentos. Vuelve a intentarlo en 15 minutos.',429);
+  const u=await db.prepare('SELECT * FROM users WHERE username=?').bind(username).first();
+  if(!await verifyPassword(password,u) || u.disabled){await penalize(db,key);return fail('Credenciales incorrectas',401);}
+  await db.prepare('DELETE FROM attempts WHERE attempt_key=?').bind(key).run();
+  await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now()).run();
+  const token=makeToken(), th=await sha256(token), lifetime=remember===true?30*24*3600:12*3600, exp=now()+lifetime;
+  await db.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').bind(th,u.id,exp).run();
+  return json({token,user:publicUser(u),expiresAt:exp});
+}
+async function setup(db,req,env){
+  const exists=await db.prepare("SELECT 1 FROM users WHERE role='admin' LIMIT 1").first();
+  if(exists)return fail('El administrador ya está configurado.',409);
+  const key=await sha256('setup:'+(req.headers.get('CF-Connecting-IP')||'unknown'));
+  if(!await limiter(db,key))return fail('Demasiados intentos. Vuelve a intentarlo en 15 minutos.',429);
+  const v=await input(req);
+  if(!env.BOOTSTRAP_SECRET || typeof v.bootstrapSecret!=='string' || !timingSafeEqualStr(v.bootstrapSecret,env.BOOTSTRAP_SECRET)){
+    await penalize(db,key);
+    return fail('Código de inicialización incorrecto.',403);
+  }
+  if(!userValid(v.username)||!passValid(v.password))return fail('Usuario de 3–32 caracteres y contraseña de entre 8 y 128 caracteres.',400);
+  await db.prepare('DELETE FROM attempts WHERE attempt_key=?').bind(key).run();
+  const p=await createPassword(v.password);
+  await db.prepare("INSERT INTO users(username,password_hash,salt,role,created_at) VALUES(?,?,?,'admin',?)").bind(v.username,p.hash,p.salt,now()).run();
+  return json({ok:true,message:'Administrador creado. Inicia sesión.'},201);
+}
+async function users(db){await ensureUserAvatarColumn(db);const r=await db.prepare('SELECT id,username,role,disabled,avatar_url AS avatarUrl,created_at FROM users ORDER BY id').all();return json({users:r.results||[]});}
 async function ensureSuggestionTable(db){
   await db.prepare("CREATE TABLE IF NOT EXISTS title_suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL, media_type TEXT NOT NULL CHECK(media_type IN ('movie','tv')), year TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','added','declined')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_title_suggestions_status_created ON title_suggestions(status,created_at DESC)").run();
@@ -110,11 +182,11 @@ async function adminActivity(db,req){
   ]);
   return json({days,summary:summary.results||[],recentErrors:recentErrors.results||[],topTitles:topTitles.results||[],topUsers:topUsers.results||[]});
 }
-async function createUser(db,req){const v=await input(req);if(!userValid(v.username)||!passValid(v.password))return fail('Usuario inválido o contraseña de menos de 12 caracteres.',400);const p=await createPassword(v.password);try{const r=await db.prepare("INSERT INTO users(username,password_hash,salt,role,created_at) VALUES(?,?,?,'viewer',?)").bind(v.username,p.hash,p.salt,now()).run();return json({id:r.meta.last_row_id,username:v.username},201);}catch(e){return fail('El usuario ya existe o no se pudo crear.',409);}}
-async function updateUser(db,req,me,id){const v=await input(req);const u=await db.prepare('SELECT * FROM users WHERE id=?').bind(id).first();if(!u)return fail('Usuario inexistente.',404);if(u.role==='admin' && v.disabled===true)return fail('No se puede desactivar el administrador.',403);if(typeof v.disabled==='boolean'){
+async function createUser(db,req){const v=await input(req);if(!userValid(v.username)||!passValid(v.password))return fail('Usuario inválido o contraseña de menos de 8 caracteres.',400);const p=await createPassword(v.password);try{const r=await db.prepare("INSERT INTO users(username,password_hash,salt,role,created_at) VALUES(?,?,?,'viewer',?)").bind(v.username,p.hash,p.salt,now()).run();return json({id:r.meta.last_row_id,username:v.username},201);}catch(e){return fail('El usuario ya existe o no se pudo crear.',409);}}
+async function updateUser(db,req,me,id){await ensureUserAvatarColumn(db);const v=await input(req);const u=await db.prepare('SELECT * FROM users WHERE id=?').bind(id).first();if(!u)return fail('Usuario inexistente.',404);if(u.role==='admin' && v.disabled===true)return fail('No se puede desactivar el administrador.',403);if(typeof v.disabled==='boolean'){
   await db.prepare('UPDATE users SET disabled=? WHERE id=?').bind(v.disabled?1:0,id).run();if(v.disabled)await db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id).run();
 }
-if(v.avatarUrl!==undefined){if(typeof v.avatarUrl!=='string'||v.avatarUrl.length>1000)return fail('La imagen debe ser una URL HTTPS válida.',400);const avatarUrl=v.avatarUrl.trim();if(avatarUrl){let parsed;try{parsed=new URL(avatarUrl);}catch{return fail('La imagen debe ser una URL HTTPS válida.',400);}if(parsed.protocol!=='https:'||!parsed.hostname||parsed.username||parsed.password)return fail('La imagen debe ser una URL HTTPS válida.',400);}await db.prepare('UPDATE users SET avatar_url=? WHERE id=?').bind(avatarUrl,id).run();}if(v.password!==undefined){if(!passValid(v.password))return fail('La contraseña debe tener 12 caracteres como mínimo.',400);const p=await createPassword(v.password);await db.prepare('UPDATE users SET password_hash=?,salt=? WHERE id=?').bind(p.hash,p.salt,id).run();await db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id).run();}return json({ok:true});}
+if(v.avatarUrl!==undefined){if(typeof v.avatarUrl!=='string'||v.avatarUrl.length>1000)return fail('La imagen debe ser una URL HTTPS válida.',400);const avatarUrl=v.avatarUrl.trim();if(avatarUrl){let parsed;try{parsed=new URL(avatarUrl);}catch{return fail('La imagen debe ser una URL HTTPS válida.',400);}if(parsed.protocol!=='https:'||!parsed.hostname||parsed.username||parsed.password)return fail('La imagen debe ser una URL HTTPS válida.',400);}await db.prepare('UPDATE users SET avatar_url=? WHERE id=?').bind(avatarUrl,id).run();}if(v.password!==undefined){if(!passValid(v.password))return fail('La contraseña debe tener entre 8 y 128 caracteres.',400);const p=await createPassword(v.password);await db.prepare('UPDATE users SET password_hash=?,salt=? WHERE id=?').bind(p.hash,p.salt,id).run();await db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id).run();}return json({ok:true});}
 const itemId=(u)=>{const m=/\/file\/d\/([A-Za-z0-9_-]{10,})/.exec(u);const o=/[?&]id=([A-Za-z0-9_-]{10,})/.exec(u);return m?.[1]||o?.[1]||'';};
 function validateMovie(x){if(!x ||typeof x.title!=='string'||x.title.length<1||x.title.length>150)return null;const f=x.fileId||x.file_id||itemId(x.drive||'');if(!/^[a-zA-Z0-9_-]{10,150}$/.test(f))return null;const obj={id:'gdrive-'+f,title:x.title.trim(),genre:String(x.genre||'Otros').slice(0,50),year:String(x.year||'').slice(0,8),description:String(x.description||'').slice(0,750),poster:String(x.poster||'').slice(0,1000),fileId:f,seriesName:String(x.seriesName||x.series_name||'').slice(0,180),path:String(x.path||'').slice(0,500),height:Number(x.height)||0,size:Number(x.size)||0};if(obj.poster&&!/^https:\/\//i.test(obj.poster))obj.poster='';return obj;}
 const metadataKey=m=>m.seriesName?'tv:'+m.seriesName.toLocaleLowerCase('es').trim():'movie:'+m.fileId;
@@ -147,10 +219,12 @@ async function getCatalog(db){
 }
 async function saveCatalog(db,req){
   const v=await input(req),list=Array.isArray(v)?v:v.movies;
-  if(!Array.isArray(list)||list.length>1000)return fail('Se admite un máximo de 1000 películas y episodios.',400);
+  if(!Array.isArray(list)||list.length>2500)return fail('Se admite un máximo de 1000 películas y episodios.',400);
   const objs=list.map(validateMovie);if(objs.some(x=>!x))return fail('Hay archivos o enlaces de Drive inválidos.',400);
   const distinct=[],seen=new Set();
   for(const m of objs){if(!seen.has(m.id)){seen.add(m.id);distinct.push(m);}}
+  if(distinct.length>1000)return fail('Se admite un máximo de 1000 películas y episodios.',400);
+  if(!distinct.length&&v.allowEmpty!==true)return fail('No se puede publicar un catálogo vacío.',400);
   // Re-synchronizing Drive must NEVER erase TMDB matches or manual corrections.
   const previous=(await db.prepare('SELECT id,title,genre,year,description,poster,file_id AS fileId,series_name AS seriesName,path,height,size FROM catalog').all()).results||[];
   const existing=new Map(previous.map(m=>[m.id,m]));
@@ -354,7 +428,7 @@ function metadataTargets(rows){
 async function metadataApply(db,target,payload){
   const genre=payload.genre||'Otros',year=payload.year||'',description=payload.description||'',poster=payload.poster||'';
   if(target.type==='tv'){
-    return db.prepare('UPDATE catalog SET genre=?,year=?,description=?,poster=? WHERE series_name=?').bind(genre,year,description,poster,target.seriesName).run();
+    return db.prepare('UPDATE catalog SET genre=?,year=?,description=?,poster=? WHERE LOWER(TRIM(series_name))=LOWER(TRIM(?))').bind(genre,year,description,poster,target.seriesName).run();
   }
   return db.prepare('UPDATE catalog SET title=?,genre=?,year=?,description=?,poster=? WHERE file_id=? AND series_name=?')
     .bind(payload.title||target.name,genre,year,description,poster,target.fileId,'').run();
@@ -363,20 +437,20 @@ async function metadataStatus(db,env){
   await metadataTable(db);
   const all=(await db.prepare('SELECT file_id AS fileId,series_name AS seriesName,title,year FROM catalog').all()).results||[];
   const statuses=await metadataRows(db),targets=metadataTargets(all);
-  const relevant=new Set(targets.map(x=>x.key));
   const counts={total:targets.length,completed:0,manual:0,review:0,pending:0,working:0};
-  const by=new Map(statuses.map(x=>[x.item_key,x]));
+  const metadataMap=new Map(statuses.map(x=>[x.item_key,x]));
+  const currentTs=now();
   for(const item of targets){
-    const m=by.get(item.key);
+    const m=metadataMap.get(item.key);
     if(!m){counts.pending++;continue;}
     if(m.status==='auto')counts.completed++;
     else if(m.status==='manual')counts.manual++;
     else if(m.status==='review'&&!staleMetadataReview(m))counts.review++;
     else if(staleMetadataReview(m))counts.pending++;
+    else if((m.status==='retry'&&m.checked_at<currentTs-600)||(m.status==='working'&&m.checked_at<currentTs-240))counts.pending++;
     else if(m.status==='retry'||m.status==='working')counts.working++;
     else counts.pending++;
   }
-  const metadataMap=new Map(statuses.map(x=>[x.item_key,x]));
   let backgroundsPending=0;
   for(const x of targets){
     const state=metadataMap.get(x.key);
@@ -480,7 +554,7 @@ async function metadataSaveManual(db,req){
   const group=isTv?String(x.seriesName||''):null;
   const fileId=isTv?null:itemKey.slice(6);
   const found=isTv
-    ?await db.prepare('SELECT title,series_name AS seriesName,file_id AS fileId FROM catalog WHERE series_name=? LIMIT 1').bind(group).first()
+    ?await db.prepare('SELECT title,series_name AS seriesName,file_id AS fileId FROM catalog WHERE LOWER(TRIM(series_name))=LOWER(TRIM(?)) LIMIT 1').bind(group).first()
     :await db.prepare("SELECT title,series_name AS seriesName,file_id AS fileId FROM catalog WHERE file_id=? AND series_name='' LIMIT 1").bind(fileId).first();
   if(!found||Boolean(found.seriesName)!==isTv||metadataKey(found)!==itemKey)return fail('La película o serie ya no existe.',404);
   const validGenres=['Acción','Ciencia ficción','Drama','Suspenso','Documental','Animación','Comedia','Terror','Otros'];
@@ -618,7 +692,52 @@ async function metadataRetry(db,req){
 }
 async function hmac(env,s){const k=await crypto.subtle.importKey('raw',enc.encode(env.STREAM_SIGNING_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);return b64url(new Uint8Array(await crypto.subtle.sign('HMAC',k,enc.encode(s))));}
 async function signStream(db,env,id,url){if(!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!env.GOOGLE_REFRESH_TOKEN||!env.STREAM_SIGNING_KEY)return fail('El administrador aún no ha configurado la reproducción privada.',503);const m=await db.prepare('SELECT id FROM catalog WHERE id=?').bind(id).first();if(!m)return fail('Película no encontrada',404);const expires=now()+4*3600;const signature=await hmac(env,`${id}:${expires}`);return json({url:`${url.origin}/api/media/${encodeURIComponent(id)}?expires=${expires}&signature=${signature}`,expiresAt:expires});}
-async function playMedia(req,env,db,id,url){if(!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!env.GOOGLE_REFRESH_TOKEN||!env.STREAM_SIGNING_KEY)return fail('Servidor de reproducción no configurado.',503);const exp=Number(url.searchParams.get('expires'));const sig=url.searchParams.get('signature')||'';if(!Number.isInteger(exp)||exp<now()||exp>now()+4*3600||sig.length<40)return fail('Enlace de reproducción no válido o caducado.',403);const expected=await hmac(env,`${id}:${exp}`);let diff=expected.length^sig.length;for(let i=0;i<Math.max(expected.length,sig.length);i++)diff|=(expected.charCodeAt(i)||0)^(sig.charCodeAt(i)||0);if(diff)return fail('Firma inválida.',403);const m=await db.prepare('SELECT file_id FROM catalog WHERE id=?').bind(id).first();if(!m)return fail('Película inexistente.',404);const body=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,refresh_token:env.GOOGLE_REFRESH_TOKEN,grant_type:'refresh_token'});const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});if(!r.ok)return fail('No se pudo renovar el acceso privado a Google Drive.',502);const t=await r.json();if(!t.access_token)return fail('Google no autorizó el acceso.',502);const mediaUrl=`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(m.file_id)}?alt=media`;const gh=new Headers({Authorization:'Bearer '+t.access_token});const range=req.headers.get('Range');if(range)gh.set('Range',range);const upstream=await fetch(mediaUrl,{headers:gh,method:req.method});if(!upstream.ok && upstream.status!==206)return fail(`Google Drive no pudo enviar este archivo (${upstream.status}).`,upstream.status===403?403:502);const outgoing=new Headers({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Access-Control-Allow-Origin':env.PAGES_ORIGIN});for(const h of ['content-length','content-range','content-type','accept-ranges','etag']){const v=upstream.headers.get(h);if(v)outgoing.set(h,v);}outgoing.set('Content-Disposition','inline');return new Response(req.method==='HEAD'?null:upstream.body,{status:upstream.status,headers:outgoing});}
+let cachedDriveToken={accessToken:'',expiresAt:0,key:''};
+let pendingDriveToken=null;
+async function getDriveAccessToken(env){
+  const cacheKey=env.GOOGLE_CLIENT_ID+':'+env.GOOGLE_REFRESH_TOKEN.slice(-12);
+  if(cachedDriveToken.accessToken&&cachedDriveToken.key===cacheKey&&cachedDriveToken.expiresAt>now()+60){
+    return cachedDriveToken.accessToken;
+  }
+  if(pendingDriveToken)return pendingDriveToken;
+  pendingDriveToken=(async()=>{
+    const body=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,refresh_token:env.GOOGLE_REFRESH_TOKEN,grant_type:'refresh_token'});
+    const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+    if(!r.ok)throw new HttpError(502,'No se pudo renovar el acceso privado a Google Drive.');
+    const t=await r.json();
+    if(!t.access_token)throw new HttpError(502,'Google no autorizó el acceso.');
+    const ttl=Math.max(120,Math.min(3600,Number(t.expires_in)||3500));
+    cachedDriveToken={accessToken:t.access_token,expiresAt:now()+ttl,key:cacheKey};
+    return t.access_token;
+  })().finally(()=>{pendingDriveToken=null;});
+  return pendingDriveToken;
+}
+async function playMedia(req,env,db,id,url){
+  if(!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!env.GOOGLE_REFRESH_TOKEN||!env.STREAM_SIGNING_KEY)return fail('Servidor de reproducción no configurado.',503);
+  const exp=Number(url.searchParams.get('expires'));
+  const sig=url.searchParams.get('signature')||'';
+  if(!Number.isInteger(exp)||exp<now()||exp>now()+4*3600+60||sig.length<40)return fail('Enlace de reproducción no válido o caducado.',403);
+  const expected=await hmac(env,`${id}:${exp}`);
+  if(!timingSafeEqualStr(expected,sig))return fail('Firma inválida.',403);
+  const m=await db.prepare('SELECT file_id FROM catalog WHERE id=?').bind(id).first();
+  if(!m)return fail('Película inexistente.',404);
+  let accessToken=await getDriveAccessToken(env);
+  const mediaUrl=`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(m.file_id)}?alt=media`;
+  const range=req.headers.get('Range');
+  const fetchUpstream=tok=>{const gh=new Headers({Authorization:'Bearer '+tok});if(range)gh.set('Range',range);return fetch(mediaUrl,{headers:gh,method:req.method});};
+  let upstream=await fetchUpstream(accessToken);
+  if(upstream.status===401){
+    cachedDriveToken={accessToken:'',expiresAt:0,key:''};
+    accessToken=await getDriveAccessToken(env);
+    upstream=await fetchUpstream(accessToken);
+  }
+  if(!upstream.ok && upstream.status!==206)return fail(`Google Drive no pudo enviar este archivo (${upstream.status}).`,upstream.status===403?403:502);
+  const outgoing=new Headers({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Vary':'Origin','Access-Control-Allow-Origin':env.PAGES_ORIGIN,'Access-Control-Expose-Headers':'Content-Length, Content-Range, Accept-Ranges, Content-Type, ETag'});
+  for(const h of ['content-length','content-range','content-type','accept-ranges','etag']){const v=upstream.headers.get(h);if(v)outgoing.set(h,v);}
+  outgoing.set('Content-Disposition','inline');
+  return new Response(req.method==='HEAD'?null:upstream.body,{status:upstream.status,headers:outgoing});
+}
+export {loginPassValid,passValid,userValid,timingSafeEqualStr,cors,saveCatalog,metadataStatus,metadataKey,getDriveAccessToken};
 export default {async fetch(request,env,ctx){
   const url=new URL(request.url), path=url.pathname;
   if(request.method==='OPTIONS'){if(!checkOrigin(request,env))return fail('Origen no autorizado',403);return new Response(null,{status:204,headers:cors(request,env)});}
@@ -629,7 +748,7 @@ export default {async fetch(request,env,ctx){
     if(path==='/api/status' && request.method==='GET'){const a=await env.DB.prepare("SELECT 1 FROM users WHERE role='admin'").first();response=json({ready:!!a,streamingReady:!!(env.GOOGLE_REFRESH_TOKEN&&env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET&&env.STREAM_SIGNING_KEY)});}
     else if(path==='/api/setup' && request.method==='POST')response=await setup(env.DB,request,env);
     else if(path==='/api/login' && request.method==='POST')response=await login(env.DB,request);
-    else if(path.startsWith('/api/media/') && ['GET','HEAD'].includes(request.method))response=await playMedia(request,env,env.DB,decodeURIComponent(path.slice('/api/media/'.length)),url);
+    else if(path.startsWith('/api/media/') && ['GET','HEAD'].includes(request.method))response=await playMedia(request,env,env.DB,safeDecodeParam(path.slice('/api/media/'.length)),url);
     else {
       const me=await getUser(request,env.DB);
       if(!me)response=fail('Inicia sesión.',401);
@@ -640,7 +759,7 @@ export default {async fetch(request,env,ctx){
       else if(path==='/api/suggestions' && request.method==='POST'){await ensureSuggestionTable(env.DB);response=await submitSuggestion(env.DB,request,me);}
       else if(path==='/api/watch/progress' && ['GET','POST'].includes(request.method)){await ensureWatchTables(env.DB);response=await watchProgress(env.DB,request,me);}
       else if(path==='/api/watch/event' && request.method==='POST'){await ensureWatchTables(env.DB);response=await recordWatchEvent(env.DB,request,me);}
-      else if(path.startsWith('/api/play/') && request.method==='POST')response=await signStream(env.DB,env,decodeURIComponent(path.slice('/api/play/'.length)),url);
+      else if(path.startsWith('/api/play/') && request.method==='POST')response=await signStream(env.DB,env,safeDecodeParam(path.slice('/api/play/'.length)),url);
       else if(me.role!=='admin')response=fail('Solo para el administrador.',403);
       else if(path==='/api/admin/suggestions' && request.method==='GET'){await ensureSuggestionTable(env.DB);response=await listSuggestions(env.DB);}
       else if(/^\/api\/admin\/suggestions\/\d+$/.test(path)&&request.method==='PATCH'){await ensureSuggestionTable(env.DB);response=await updateSuggestion(env.DB,request,Number(path.split('/').pop()));}
@@ -678,11 +797,17 @@ export default {async fetch(request,env,ctx){
     }
     const headers=new Headers(response.headers);for(const [k,v] of Object.entries(cors(request,env)))headers.set(k,v);
     return new Response(response.body,{status:response.status,headers});
-  } catch(e) { console.error('NOCTRA2 request error at '+path+':',e); return json({error:'No se pudo completar la solicitud.'},500,cors(request,env)); }
+  } catch(e) {
+    if(e instanceof HttpError)return json({error:e.message},e.status,cors(request,env));
+    console.error('NOCTRA2 request error at '+path+':',e);
+    return json({error:'No se pudo completar la solicitud.'},500,cors(request,env));
+  }
 },
 async scheduled(event,env,ctx){
-  if(!env.DB||!env.TMDB_READ_ACCESS_TOKEN)return;
+  if(!env.DB)return;
   ctx.waitUntil((async()=>{
+    await env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now()).run();
+    if(!env.TMDB_READ_ACCESS_TOKEN)return;
     await metadataSweep(env.DB,env,5);
     await syncEpisodeMetadata(env.DB,env,2);
     await refreshBackdropMetadata(env.DB,env,3);

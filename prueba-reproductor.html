@@ -96,7 +96,7 @@ button:disabled{opacity:.6;cursor:progress}
 }
 
 </style></head><body><main>
-<a href="/">← Volver a ANTOO PELIS</a><h1>Prueba de reproductor MKV: libmedia AVPlayer</h1>
+<a href="/antoopelis/">← Volver a ANTOO PELIS</a><h1>Prueba de reproductor MKV: libmedia AVPlayer</h1>
 <p>Versión de evaluación. No convierte ni copia archivos de Google Drive. Si no reproduce correctamente, vuelve a ANTOO PELIS; Movi Player sigue intacto. Requiere haber iniciado sesión antes.</p>
 <label for="movie">Película o episodio publicado</label><select id="movie"><option value="">Cargando catálogo…</option></select>
 <div class="controls"><button type="button" id="start">Probar reproducción MKV</button><button type="button" id="full">Pantalla completa</button><button type="button" id="back">Salir del reproductor</button></div>
@@ -138,7 +138,11 @@ $('start').addEventListener('click',async()=>{
  try{
    optionsController?.destroy?.();optionsController=null;
    captions?.destroy?.();captions=null;
-   if(player){await Promise.resolve(player.stop?.()).catch(()=>{});player=null;}
+   if(player){
+     await Promise.resolve(player.stop?.()).catch(()=>{});
+     await Promise.resolve(player.destroy?.()).catch(()=>{});
+     player=null;
+   }
    $('screen').replaceChildren();
    const signed=await req('/api/play/'+encodeURIComponent('gdrive-'+id),{method:'POST'});
    if(!signed.url||!/^https:\/\//.test(signed.url))throw Error('El servidor no entregó un enlace de reproducción válido.');
@@ -160,11 +164,11 @@ $('start').addEventListener('click',async()=>{
      preLoadTime:6,
      lowLatency:false,
      getWasm:(type,codecId)=>{
-       // Upstream libmedia documents @latest as its wasm distribution.
-       // The previous test incorrectly assumed a 1.3.1 git tag and omitted AC3.
        const base='https://cdn.jsdelivr.net/gh/zhaohappy/libmedia@latest/dist/';
-       if(type==='resampler')return base+'resample/resample-simd.wasm';
-       if(type==='stretchpitcher')return base+'stretchpitch/stretchpitch-simd.wasm';
+       const simd=(()=>{try{return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]));}catch{return false;}})();
+       const suffix=simd?'-simd.wasm':'.wasm';
+       if(type==='resampler')return base+'resample/resample'+suffix;
+       if(type==='stretchpitcher')return base+'stretchpitch/stretchpitch'+suffix;
        if(type!=='decoder')return;
        const codecs={
          27:'h264',173:'hevc',86018:'aac',86017:'mp3',86019:'ac3',
@@ -177,7 +181,7 @@ $('start').addEventListener('click',async()=>{
          status('El MKV solicita un códec aún no configurado: '+codecId+'. Envíame este número para añadirlo.');
          return undefined;
        }
-       const file=base+'decode/'+name+'-simd.wasm';
+       const file=base+'decode/'+name+suffix;
        console.info('ANTOO AVPlayer: cargando decodificador '+name,file);
        return file;
      }
@@ -195,7 +199,7 @@ $('start').addEventListener('click',async()=>{
        if(Number(type)!==3)return original.call(this,streams,type,...rest);
        const ids=new Set((player.getStreams?.()||[]).filter(x=>
          String(x.mediaType||'').toLowerCase().includes('subtitle')&&
-         [94210,94212,94213,94225,94226,94230,94232].includes(Number(x.codecparProxy?.codecId))
+         [94210,94212,94213,94225,94226,94230,94232].includes(Number((x.codecparProxy||x.codecpar)?.codecId))
        ).map(x=>Number(x.id)));
        const usable=streams.filter(x=>ids.has(Number(x.id)));
        return usable.length?original.call(this,usable,type,...rest):undefined;
@@ -225,6 +229,7 @@ $('back').addEventListener('click',async()=>{
  optionsController?.destroy?.();optionsController=null;
  captions?.destroy?.();captions=null;
  try{await player?.stop?.();}catch{}
+ try{await player?.destroy?.();}catch{}
  player=null;$('screen').replaceChildren();status('Reproductor detenido.');
 });
 init();

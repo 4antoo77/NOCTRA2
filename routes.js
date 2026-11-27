@@ -83,18 +83,21 @@
      target.scrollIntoView({block:'nearest'});
    }
  }
+ function safeDecodeURI(value){
+   try{return decodeURI(value);}catch{return String(value||'/');}
+ }
  function restore(){
    if(!ready||restoring||document.body.classList.contains('auth-locked'))return;
    restoring=true;
    try{
-     const path=decodeURI(currentPath());
+     const path=safeDecodeURI(currentPath());
      const movieRoute=path.startsWith('/peliculas/');
      const seriesRoute=path.startsWith('/series/');
      closeDialogs();
      const mode=movieRoute?'movies':seriesRoute||path==='/series'?'series':'movies';
      const sectionName=path==='/mi-lista'?'list':path==='/'?'home':'library';
      if(typeof setPage==='function')setPage(sectionName);
-     selectMedia(mode);
+     if(sectionName==='library'||movieRoute||seriesRoute)selectMedia(mode);
      if(movieRoute){
        const m=findHash(path,'movie');
        if(m&&typeof openDetail==='function')openDetail(m);

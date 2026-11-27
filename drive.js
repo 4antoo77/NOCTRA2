@@ -122,7 +122,8 @@
        m.episodeDescription=form.elements.description.value.trim();
        episodeEditDialog.close();
        await window.noctraCloud.reloadCatalog();
-       openEpisodes(seriesName,items,seasonKey);
+       const refreshed=(window.noctraCloud?.movies||[]).filter(x=>x.seriesName===seriesName);
+       openEpisodes(seriesName,refreshed.length?refreshed:items,seasonKey);
      }catch(e){error.textContent=e.message;}
      finally{button.disabled=false;}
    };
@@ -302,7 +303,7 @@
  }catch(e){status(e.name==='AbortError'?'Exploración cancelada. Se conserva el catálogo anterior.':e.message);}finally{scanning=false;$('#sync-drive').textContent='↻ Actualizar';}}
  $('#sync-drive').onclick=()=>{if(!isAdmin())return;scanning?aborter.abort():scan();};
  // Folder lists stay in memory: never publish a snapshot of private Drive contents.
- const originalDetail=openDetail;openDetail=function(m){originalDetail(m);if(m.cloud){$('#play-movie').onclick=()=>{window.noctraPlayerFullscreen?.setReturnInfo?.(()=>openDetail(m));$('#details').close();window.noctraCloud.play(m);};$('#save-movie').onclick=()=>{window.noctraCloud.saveFavorite(m);$('#save-movie').textContent=m.saved?'✓ En mi lista':'＋ Mi lista';};$('#detail-content .detail-bottom').innerHTML='<span class="hint"></span>';return;}if(!m.connected)return;$('#play-movie').onclick=()=>{window.noctraPlayerFullscreen?.setReturnInfo?.(()=>openDetail(m));$('#details').close();playDirect(m);};$('#save-movie').onclick=()=>{m.saved=!m.saved;storeSet('noctra.drive.favorites',JSON.stringify(library.filter(x=>x.saved).map(x=>x.fileId)));$('#save-movie').textContent=m.saved?'✓ En mi lista':'＋ Mi lista';showLibrary();};$('#detail-content .notice').textContent=m.height?`Archivo original: ${resolutionLabel(m)}. No se generan versiones adicionales.`:'Se reproducirá el archivo original. El reproductor comprobará sus pistas y resolución.';$('#detail-content .detail-bottom').innerHTML=`<span class="hint">${esc(m.path)} · ${(m.size/1e9).toFixed(2)} GB</span>`;};
+ const originalDetail=openDetail;openDetail=function(m){if(!m)return;originalDetail(m);const bottom=$('#detail-content .detail-bottom');if(m.cloud){const playBtn=$('#play-movie'),saveBtn=$('#save-movie');if(playBtn)playBtn.onclick=()=>{window.noctraPlayerFullscreen?.setReturnInfo?.(()=>openDetail(m));$('#details').close();window.noctraCloud.play(m);};if(saveBtn)saveBtn.onclick=()=>{window.noctraCloud.saveFavorite(m);saveBtn.textContent=m.saved?'✓ En mi lista':'＋ Mi lista';};if(bottom)bottom.innerHTML='<span class="hint"></span>';return;}if(!m.connected)return;const playBtn=$('#play-movie'),saveBtn=$('#save-movie');if(playBtn)playBtn.onclick=()=>{window.noctraPlayerFullscreen?.setReturnInfo?.(()=>openDetail(m));$('#details').close();playDirect(m);};if(saveBtn)saveBtn.onclick=()=>{m.saved=!m.saved;storeSet('noctra.drive.favorites',JSON.stringify(library.filter(x=>x.saved).map(x=>x.fileId)));saveBtn.textContent=m.saved?'✓ En mi lista':'＋ Mi lista';showLibrary();};let notice=$('#detail-content .notice');if(!notice){const body=$('#detail-content .detail-body');if(body){notice=document.createElement('div');notice.className='notice';const recs=body.querySelector('#detail-recommendations');if(recs)body.insertBefore(notice,recs);else body.append(notice);}}if(notice)notice.textContent=m.height?`Archivo original: ${resolutionLabel(m)}. No se generan versiones adicionales.`:'Se reproducirá el archivo original. El reproductor comprobará sus pistas y resolución.';if(bottom)bottom.innerHTML=`<span class="hint">${esc(m.path)} · ${(Number(m.size||0)/1e9).toFixed(2)} GB</span>`;};
  const iframePlay=playMovie;playMovie=function(m){playDirect(m);};
   function fallbackToDrive(m,reason){
     $('#frame-container').textContent=reason||'No se pudo reproducir este archivo. Comprueba el formato y la conexión.';
@@ -351,6 +352,8 @@
    },
    openSetup(){if(isAdmin())openSetup();}
  };
- $('#settings-dialog .settings-section:last-child').innerHTML=
+ const settingsSections=document.querySelectorAll('#settings-dialog .settings-section');
+ const lastSettingsSection=settingsSections[settingsSections.length-1];
+ if(lastSettingsSection)lastSettingsSection.innerHTML=
    '<h3>Reproducción y acceso</h3><p>Selecciona una película o serie de la biblioteca y pulsa Reproducir. El reproductor permite escoger idiomas y subtítulos cuando el archivo los incluye.</p><p>Si una película tarda en iniciar, espera un momento mientras se prepara.</p>';
 })();

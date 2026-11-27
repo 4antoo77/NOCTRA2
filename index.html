@@ -66,6 +66,9 @@
     .button-quiet{border:1px solid var(--stroke2);color:#dbe5e1;background:rgba(255,255,255,.025)}
     .button-quiet:hover{background:#1a2629}
     .button .arrow{font-size:20px;line-height:0}
+    .button[aria-busy="true"]{opacity:.75;pointer-events:none}
+    .download-status{margin:12px 0 18px;font-size:12px;line-height:1.5;color:#f6c8b6;min-height:18px}
+    .download-status[hidden]{display:none}
     .hero-fine{display:flex;align-items:center;gap:11px;color:#80918f;font-size:11px;margin-top:36px;letter-spacing:.02em}
     .hero-fine .pulse{width:7px;height:7px;border-radius:100%;background:var(--lime);box-shadow:0 0 0 5px rgba(217,245,156,.06)}
     .product-stage{min-width:0;position:relative;padding:13px 0 20px}
@@ -295,6 +298,7 @@
           <h3 class="project-name">ANTOO IPA</h3>
           <p class="project-description">Descarga ANTOO IPA para Windows y gestiona la instalación de aplicaciones IPA en tu iPhone desde el escritorio.</p>
           <a class="button button-primary" href="#descargar" id="download-latest">Descargar versión actual <span class="arrow" aria-hidden="true">↓</span></a>
+          <p class="download-status" id="download-status" role="status" aria-live="polite" hidden></p>
           <div class="project-visual" role="img" aria-label="Ilustración de un ordenador conectado con un teléfono">
             <div class="device-a" aria-hidden="true"><span></span><span></span></div><span class="connecting" aria-hidden="true">↔</span><div class="device-b" aria-hidden="true"><span></span><span></span></div>
           </div>
@@ -343,11 +347,17 @@
   <script>
 document.getElementById('copyright-year').textContent=new Date().getFullYear();
 const downloadButton=document.getElementById('download-latest');
+const downloadStatus=document.getElementById('download-status');
+const originalDownloadHTML=downloadButton.innerHTML;
+let downloading=false;
 downloadButton.addEventListener('click',async(event)=>{
   event.preventDefault();
-  const original=downloadButton.innerHTML;
+  if(downloading)return;
+  downloading=true;
+  if(downloadStatus){downloadStatus.hidden=true;downloadStatus.textContent='';}
   downloadButton.setAttribute('aria-busy','true');
   downloadButton.textContent='Buscando la versión actual…';
+  let launched=false;
   try{
     const response=await fetch('/antoo-ipa/stable.json',{cache:'no-store'});
     if(!response.ok) throw new Error('No se pudo consultar la versión actual.');
@@ -363,11 +373,21 @@ downloadButton.addEventListener('click',async(event)=>{
     const target=new URL(asset.browser_download_url,location.origin);
     if(target.protocol!=='https:'||target.origin!==location.origin||!target.pathname.startsWith('/antoo-ipa/')) throw new Error('La dirección de descarga no es válida.');
     downloadButton.textContent='Abriendo descarga…';
+    launched=true;
     location.assign(target.href);
   }catch(error){
-    window.alert(error.message||'No se pudo iniciar la descarga.');
-    downloadButton.innerHTML=original;
-    downloadButton.removeAttribute('aria-busy');
+    if(downloadStatus){
+      downloadStatus.textContent=error.message||'No se pudo iniciar la descarga.';
+      downloadStatus.hidden=false;
+    }
+  }finally{
+    const restore=()=>{
+      downloadButton.innerHTML=originalDownloadHTML;
+      downloadButton.removeAttribute('aria-busy');
+      downloading=false;
+    };
+    if(launched)setTimeout(restore,1800);
+    else restore();
   }
 });
 </script>
