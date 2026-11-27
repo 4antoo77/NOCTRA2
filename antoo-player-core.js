@@ -8,6 +8,7 @@
   const ASPECT_MODES = Object.freeze([
     { id: 'contain', label: 'Original (ajustar)', shortLabel: 'Original' },
     { id: 'cover', label: 'Rellenar pantalla (zoom)', shortLabel: 'Rellenar' },
+    { id: 'fill', label: 'Estirar a pantalla completa', shortLabel: 'Estirar' },
     { id: '16:9', label: '16:9 panorámico', shortLabel: '16:9' },
     { id: '21:9', label: '21:9 cine', shortLabel: '21:9' },
     { id: '4:3', label: '4:3 clásico', shortLabel: '4:3' }
@@ -298,6 +299,83 @@
     return Math.max(min, Math.min(max, next));
   }
 
+  function computeAspectStyle(mode, boxW, boxH, mediaW = 0, mediaH = 0) {
+    const w = Number(boxW) > 0 ? Number(boxW) : 16;
+    const h = Number(boxH) > 0 ? Number(boxH) : 9;
+    const boxRatio = w / h;
+    const mW = Number(mediaW) || 0;
+    const mH = Number(mediaH) || 0;
+    const mediaRatio = mW > 0 && mH > 0 ? mW / mH : boxRatio;
+
+    // Rectángulo real que ocupa el video al renderizarse con 'contain' dentro de (w, h)
+    const drawW = boxRatio > mediaRatio ? h * mediaRatio : w;
+    const drawH = boxRatio > mediaRatio ? h : w / mediaRatio;
+    const round4 = (n) => Number(Math.max(0.25, Math.min(3, n)).toFixed(4));
+
+    if (mode === 'fill') {
+      return {
+        width: '100%',
+        height: '100%',
+        objectFit: 'fill',
+        scale: 1,
+        scaleX: round4(w / drawW),
+        scaleY: round4(h / drawH)
+      };
+    }
+    if (mode === 'cover') {
+      const coverScale = Math.max(w / drawW, h / drawH);
+      const almostSame = mW > 0 && mH > 0
+        ? Math.abs(boxRatio - mediaRatio) / Math.max(boxRatio, mediaRatio) < 0.08
+        : true;
+      const uniform = almostSame || coverScale < 1.08 ? 1.24 : round4(coverScale);
+      return {
+        width: '100%',
+        height: '100%',
+        objectFit: 'cover',
+        scale: almostSame ? 1.24 : 1,
+        scaleX: uniform,
+        scaleY: uniform
+      };
+    }
+    const targetRatios = { '16:9': 16 / 9, '21:9': 21 / 9, '4:3': 4 / 3 };
+    const target = targetRatios[mode];
+    if (target) {
+      let width = '100%';
+      let height = '100%';
+      let targetW = w;
+      let targetH = h;
+      if (boxRatio > target) {
+        targetW = h * target;
+        width = `${Math.max(10, Math.min(100, (target / boxRatio) * 100)).toFixed(2)}%`;
+      } else {
+        targetH = w / target;
+        height = `${Math.max(10, Math.min(100, (boxRatio / target) * 100)).toFixed(2)}%`;
+      }
+      return {
+        width,
+        height,
+        objectFit: mode === '21:9' ? 'cover' : 'fill',
+        scale: 1,
+        scaleX: round4(targetW / drawW),
+        scaleY: round4(targetH / drawH)
+      };
+    }
+    return {
+      width: '100%',
+      height: '100%',
+      objectFit: 'contain',
+      scale: 1,
+      scaleX: 1,
+      scaleY: 1
+    };
+  }
+
+  function computeBoostedVolume(baseVolume, boostPercent, maxGain = 2) {
+    const base = Math.max(0, Math.min(1, Number.isFinite(Number(baseVolume)) ? Number(baseVolume) : 1));
+    const boost = Math.max(100, Math.min(200, Number(boostPercent) || 100)) / 100;
+    return Math.max(0, Math.min(maxGain, base * boost));
+  }
+
   const api = Object.freeze({
     ASPECT_MODES,
     SPEED_OPTIONS,
@@ -317,7 +395,9 @@
     parseAss,
     parseSubtitles,
     getActiveSubtitleText,
-    computeGestureDelta
+    computeGestureDelta,
+    computeAspectStyle,
+    computeBoostedVolume
   });
 
   if (globalScope) globalScope.antooPlayerCore = api;

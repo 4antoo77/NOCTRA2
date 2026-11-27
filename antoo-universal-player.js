@@ -135,6 +135,7 @@
     let failedEngines = new Set();
     let audioCtx = null;
     let gainNode = null;
+    let compressorNode = null;
     let cleanups = [];
 
     const on = (target, event, handler, opts) => {
@@ -664,7 +665,7 @@
     boostRange.setAttribute('aria-label', 'Amplificador de audio');
     const boostNote = document.createElement('p');
     boostNote.className = 'aup-note';
-    boostNote.textContent = 'Aumenta el volumen en películas con sonido bajo (disponible en motor Nativo HTML5).';
+    boostNote.textContent = 'Aumenta el volumen hasta 200 % con limitador anti-distorsión en todos los motores.';
     boostField.append(boostHeader, boostRange, boostNote);
 
     sections.av.append(aspectField, brightField, boostField);
@@ -811,11 +812,88 @@
       }
     }
 
+    function getIntrinsicMediaSize(node) {
+      if (!node) return { w: 0, h: 0 };
+      if (node.tagName === 'VIDEO') {
+        return { w: Number(node.videoWidth) || 0, h: Number(node.videoHeight) || 0 };
+      }
+      if (node.tagName === 'MOVI-PLAYER') {
+        const api = node.player;
+        const info = typeof api?.getVideoInfo === 'function' ? api.getVideoInfo() : null;
+        const meta = typeof api?.getMetadata === 'function' ? api.getMetadata() : null;
+        const innerVideo = node.shadowRoot?.querySelector('video');
+        const w = Number(node.videoWidth || info?.width || info?.codedWidth || meta?.videoTrack?.width || innerVideo?.videoWidth || 0);
+        const h = Number(node.videoHeight || info?.height || info?.codedHeight || meta?.videoTrack?.height || innerVideo?.videoHeight || 0);
+        return { w, h };
+      }
+      const innerVideo = node.querySelector?.('video');
+      return {
+        w: Number(innerVideo?.videoWidth || 0),
+        h: Number(innerVideo?.videoHeight || 0)
+      };
+    }
+
+    function applyAspectToMedia() {
+      const node = mediaLayer.firstElementChild;
+      if (!node) return;
+      const rect = mediaLayer.getBoundingClientRect();
+      const fallbackRect = stage.getBoundingClientRect();
+      const boxW = rect.width > 0 ? rect.width : (fallbackRect.width || 16);
+      const boxH = rect.height > 0 ? rect.height : (fallbackRect.height || 9);
+      const { w: mediaW, h: mediaH } = getIntrinsicMediaSize(node);
+      const mode = prefs.aspect || 'contain';
+      const style = core.computeAspectStyle(mode, boxW, boxH, mediaW, mediaH);
+
+      node.style.maxWidth = 'none';
+      node.style.maxHeight = 'none';
+      node.style.transformOrigin = 'center center';
+
+      if (node.tagName === 'VIDEO') {
+        node.style.width = style.width;
+        node.style.height = style.height;
+        node.style.objectFit = style.objectFit;
+        node.style.transform = style.scale !== 1 ? `scale(${style.scale})` : '';
+      } else {
+        // Movi y AVPlayer dibujan el cuadro en un <canvas> con 'contain' interno:
+        // mantener el host al 100% para conservar la resolución nativa y aplicar scale(scaleX, scaleY).
+        node.style.width = '100%';
+        node.style.height = '100%';
+        const sx = Number(style.scaleX) || 1;
+        const sy = Number(style.scaleY) || 1;
+        node.style.transform = (sx !== 1 || sy !== 1) ? `scale(${sx}, ${sy})` : '';
+        if (node.tagName === 'MOVI-PLAYER' && node.shadowRoot) {
+          let shadowStyle = node.shadowRoot.getElementById('aup-shadow-aspect');
+          if (!shadowStyle) {
+            shadowStyle = document.createElement('style');
+            shadowStyle.id = 'aup-shadow-aspect';
+            node.shadowRoot.appendChild(shadowStyle);
+          }
+          shadowStyle.textContent = `
+            video, canvas {
+              width: 100% !important;
+              height: 100% !important;
+              max-width: none !important;
+              max-height: none !important;
+            }
+          `;
+        }
+      }
+    }
+
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(() => applyAspectToMedia());
+      ro.observe(mediaLayer);
+      cleanups.push(() => ro.disconnect());
+    }
+    on(window, 'resize', applyAspectToMedia);
+    on(document, 'fullscreenchange', () => setTimeout(applyAspectToMedia, 60));
+
     function setAspect(mode) {
       prefs.aspect = mode;
       savePrefs(prefs);
       stage.dataset.aspect = mode;
       aspectSelect.value = mode;
+      applyAspectToMedia();
       const found = core.ASPECT_MODES.find(x => x.id === mode);
       showOsd(`Formato: ${found ? found.shortLabel : mode}`, { side: 'top', durationMs: 900 });
     }
@@ -835,14 +913,15 @@
       brightVal.textContent = `${clamped}%`;
     }
 
-    function setAudioBoost(percent) {
+    function setAudioBoost(percent, { silent = false } = {}) {
       const clamped = Math.max(100, Math.min(200, Math.round(Number(percent) || 100)));
       prefs.audioBoost = clamped;
       savePrefs(prefs);
       boostRange.value = String(clamped);
       boostVal.textContent = `${clamped}%`;
-      if (gainNode) {
-        try { gainNode.gain.value = clamped / 100; } catch {}
+      adapter?.setAudioBoost?.(clamped);
+      if (!silent) {
+        showOsd(`Amplificador ${clamped}%`, { side: 'top', progress: (clamped - 100), durationMs: 850 });
       }
     }
 
@@ -1201,6 +1280,7 @@
           showResumeBanner(clamped);
         }
         window.noctraWatchState?.attach?.(video, { media, resumeAt: startSec, timeScale: 1 });
+        applyAspectToMedia();
         syncUI();
       };
 
@@ -1216,6 +1296,10 @@
         playbackStarted = true;
         clearWaitingLoader();
         centerPlayBtn.hidden = true;
+        if (audioCtx && audioCtx.state === 'suspended') {
+          void audioCtx.resume().catch(() => {});
+        }
+        applyAspectToMedia();
         void acquireWakeLock();
         awakeHud();
         setHintText('');
@@ -1224,6 +1308,7 @@
       const onReadyFrame = () => {
         if (disposed || myRun !== runCounter) return;
         clearWaitingLoader();
+        applyAspectToMedia();
         syncUI();
       };
 
@@ -1283,26 +1368,58 @@
       video.addEventListener('ended', onEnded);
       video.addEventListener('error', onError);
 
-      // Conectar amplificador de audio Web Audio solo cuando el usuario sube >100%
+      // Conectar amplificador de audio Web Audio con limitador anti-distorsión cuando el usuario sube >100%
       const ensureAudioBoostNode = () => {
-        if (audioCtx || !window.AudioContext) return;
-        try {
-          const Ctx = window.AudioContext || window.webkitAudioContext;
-          audioCtx = new Ctx();
-          const source = audioCtx.createMediaElementSource(video);
-          gainNode = audioCtx.createGain();
-          gainNode.gain.value = (prefs.audioBoost || 100) / 100;
-          source.connect(gainNode);
-          gainNode.connect(audioCtx.destination);
-        } catch {
-          audioCtx = null;
-          gainNode = null;
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return false;
+        if (!audioCtx) {
+          try {
+            audioCtx = new Ctx();
+            const source = audioCtx.createMediaElementSource(video);
+            gainNode = audioCtx.createGain();
+            compressorNode = audioCtx.createDynamicsCompressor();
+            compressorNode.threshold.value = -12;
+            compressorNode.knee.value = 12;
+            compressorNode.ratio.value = 8;
+            compressorNode.attack.value = 0.005;
+            compressorNode.release.value = 0.15;
+            gainNode.gain.value = (prefs.audioBoost || 100) / 100;
+            source.connect(gainNode);
+            gainNode.connect(compressorNode);
+            compressorNode.connect(audioCtx.destination);
+          } catch {
+            audioCtx = null;
+            gainNode = null;
+            compressorNode = null;
+            return false;
+          }
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          void audioCtx.resume().catch(() => {});
+        }
+        return Boolean(gainNode);
+      };
+
+      const applyNativeBoost = (percent) => {
+        const gain = Math.max(1, Math.min(2, (Number(percent) || 100) / 100));
+        if (gain > 1) ensureAudioBoostNode();
+        if (audioCtx && audioCtx.state === 'suspended') {
+          void audioCtx.resume().catch(() => {});
+        }
+        if (gainNode && audioCtx) {
+          try {
+            gainNode.gain.setTargetAtTime(gain, audioCtx.currentTime, 0.02);
+          } catch {
+            try { gainNode.gain.value = gain; } catch {}
+          }
         }
       };
-      if ((prefs.audioBoost || 100) > 100) ensureAudioBoostNode();
+
+      if ((prefs.audioBoost || 100) > 100) applyNativeBoost(prefs.audioBoost);
 
       video.src = url;
       video.load();
+      applyAspectToMedia();
 
       Promise.resolve(video.play()).catch(() => {
         if (disposed || myRun !== runCounter) return;
@@ -1315,9 +1432,20 @@
         engine: 'native',
         node: video,
         ensureAudioBoost: ensureAudioBoostNode,
-        play: () => Promise.resolve(video.play()).catch(() => {}),
+        setAudioBoost: applyNativeBoost,
+        getAudioGain: () => (gainNode ? Number(gainNode.gain.value) : 1),
+        play: () => {
+          if (audioCtx && audioCtx.state === 'suspended') void audioCtx.resume().catch(() => {});
+          return Promise.resolve(video.play()).catch(() => {});
+        },
         pause: () => video.pause(),
-        togglePlay: () => (video.paused ? Promise.resolve(video.play()).catch(() => {}) : video.pause()),
+        togglePlay: () => {
+          if (video.paused) {
+            if (audioCtx && audioCtx.state === 'suspended') void audioCtx.resume().catch(() => {});
+            return Promise.resolve(video.play()).catch(() => {});
+          }
+          return video.pause();
+        },
         isPlaying: () => !video.paused && !video.ended,
         getCurrentTime: () => Number(video.currentTime) || 0,
         getDuration: () => Number(video.duration) || 0,
@@ -1385,6 +1513,7 @@
           try { await audioCtx?.close?.(); } catch {}
           audioCtx = null;
           gainNode = null;
+          compressorNode = null;
           video.remove();
         }
       };
@@ -1409,7 +1538,9 @@
       el.setAttribute('persist', 'speed audiolang subtitlelang');
       el.setAttribute('persistkey', 'noctra2-cine');
 
-      let lastAudibleVolume = Number.isFinite(prefs.volume) ? Math.max(0, Math.min(1, prefs.volume)) : 1;
+      let baseVolume = Number.isFinite(prefs.volume) ? Math.max(0, Math.min(1, prefs.volume)) : 1;
+      let lastAudibleVolume = baseVolume > 0 ? baseVolume : 1;
+      let isMuted = baseVolume === 0;
       let moviWaitingTimer = 0;
       const moviApi = () => el.player || el;
       const clearMoviWait = () => {
@@ -1418,14 +1549,29 @@
         hideLoader();
       };
 
+      // Movi AudioRenderer soporta nativamente ganancia 0..2.0 (200%) con compresor anti-distorsión integrado
+      const applyMoviVolume = () => {
+        try {
+          const api = moviApi();
+          const boosted = isMuted ? 0 : core.computeBoostedVolume(baseVolume, prefs.audioBoost || 100, 2);
+          api.setMuted?.(isMuted);
+          if (typeof api.setVolume === 'function') {
+            api.setVolume(boosted);
+          } else {
+            el.muted = isMuted;
+            el.volume = Math.min(1, boosted);
+          }
+          volSlider.value = String(isMuted ? 0 : baseVolume);
+          muteBtn.innerHTML = (isMuted || baseVolume === 0) ? ICONS.volMute : ICONS.volHigh;
+        } catch {}
+      };
+
       const onMeta = async () => {
         if (disposed || myRun !== runCounter) return;
         const api = moviApi();
         try {
-          if (api.getMuted?.() || Number(api.getVolume?.() ?? 1) <= 0) {
-            api.setMuted?.(false);
-            api.setVolume?.(lastAudibleVolume || 1);
-          }
+          if (api.getMuted?.() && !isMuted) api.setMuted?.(false);
+          applyMoviVolume();
           if (prefs.speed && Number(prefs.speed) !== 1) {
             api.setPlaybackRate?.(Number(prefs.speed));
           }
@@ -1438,6 +1584,7 @@
           } catch {}
         }
         window.noctraWatchState?.attach?.(api, { media, resumeAt: startSec, timeScale: 1 });
+        applyAspectToMedia();
         refreshEmbeddedTracks();
         syncUI();
       };
@@ -1452,6 +1599,8 @@
         playbackStarted = true;
         clearMoviWait();
         centerPlayBtn.hidden = true;
+        applyMoviVolume();
+        applyAspectToMedia();
         void acquireWakeLock();
         awakeHud();
         setHintText('');
@@ -1489,6 +1638,8 @@
       const onReadyFrame = () => {
         if (disposed || myRun !== runCounter) return;
         clearMoviWait();
+        applyMoviVolume();
+        applyAspectToMedia();
         syncUI();
       };
 
@@ -1526,6 +1677,8 @@
 
       mediaLayer.replaceChildren(el);
       el.src = url;
+      applyAspectToMedia();
+      setTimeout(() => { if (!disposed && myRun === runCounter) applyAspectToMedia(); }, 120);
       Promise.resolve(el.play?.()).catch(() => {
         if (disposed || myRun !== runCounter) return;
         clearMoviWait();
@@ -1572,43 +1725,27 @@
           } catch {}
         },
         setVolume: (v) => {
-          try {
-            const clamped = Math.max(0, Math.min(1, Number(v)));
-            const api = moviApi();
-            api.setVolume?.(clamped);
-            api.setMuted?.(clamped === 0);
-            el.volume = clamped;
-            el.muted = clamped === 0;
-            lastAudibleVolume = clamped;
-            prefs.volume = clamped;
-            savePrefs(prefs);
-            volSlider.value = String(clamped);
-            muteBtn.innerHTML = clamped === 0 ? ICONS.volMute : ICONS.volHigh;
-          } catch {}
+          const clamped = Math.max(0, Math.min(1, Number(v)));
+          baseVolume = clamped;
+          if (clamped > 0) lastAudibleVolume = clamped;
+          isMuted = clamped === 0;
+          prefs.volume = clamped;
+          savePrefs(prefs);
+          applyMoviVolume();
         },
-        getVolume: () => {
-          try {
-            const api = moviApi();
-            if (api.getMuted?.() || el.muted) return 0;
-            return Number(api.getVolume?.() ?? el.volume ?? 1);
-          } catch { return 1; }
+        getVolume: () => (isMuted ? 0 : baseVolume),
+        setAudioBoost: () => applyMoviVolume(),
+        getBoostedVolume: () => {
+          try { return Number(moviApi().getVolume?.() ?? (isMuted ? 0 : baseVolume)); } catch { return baseVolume; }
         },
         toggleMute: () => {
-          try {
-            const api = moviApi();
-            const muted = Boolean(api.getMuted?.() ?? el.muted);
-            const nextMuted = !muted;
-            api.setMuted?.(nextMuted);
-            el.muted = nextMuted;
-            if (!nextMuted && (Number(api.getVolume?.() ?? el.volume ?? 0) <= 0)) {
-              const v = lastAudibleVolume || 0.8;
-              api.setVolume?.(v);
-              el.volume = v;
-            }
-            const curVol = nextMuted ? 0 : Number(api.getVolume?.() ?? el.volume ?? 1);
-            volSlider.value = String(curVol);
-            muteBtn.innerHTML = nextMuted ? ICONS.volMute : ICONS.volHigh;
-          } catch {}
+          isMuted = !isMuted;
+          if (!isMuted && baseVolume <= 0) {
+            baseVolume = lastAudibleVolume || 0.8;
+            prefs.volume = baseVolume;
+            savePrefs(prefs);
+          }
+          applyMoviVolume();
         },
         setPlaybackRate: (r) => {
           try {
@@ -1680,6 +1817,7 @@
       showLoader('Cargando AVPlayer WASM…', capabilities.hasSimd ? 'Modo SIMD de alto rendimiento' : 'Modo compatible sin SIMD');
 
       const avHost = document.createElement('div');
+      avHost.className = 'aup-av-host';
       avHost.style.cssText = 'position:relative;width:100%;height:100%;background:#000;';
       mediaLayer.replaceChildren(avHost);
 
@@ -1693,9 +1831,19 @@
       });
 
       if (disposed || myRun !== runCounter || !player) return null;
+      let avBaseVolume = Number.isFinite(prefs.volume) ? Math.max(0, Math.min(1, prefs.volume)) : 1;
+      let avMuted = avBaseVolume === 0;
+      const applyAvVolume = () => {
+        try {
+          const boosted = avMuted ? 0 : core.computeBoostedVolume(avBaseVolume, prefs.audioBoost || 100, 2);
+          player.setVolume?.(boosted);
+        } catch {}
+      };
       playbackStarted = true;
       hideLoader();
       setHintText('');
+      applyAvVolume();
+      applyAspectToMedia();
       void acquireWakeLock();
       awakeHud();
       if (startSec > 10) showResumeBanner(startSec);
@@ -1725,16 +1873,18 @@
           } catch {}
         },
         setVolume: (v) => {
-          try { player.setVolume?.(v); } catch {}
+          avBaseVolume = Math.max(0, Math.min(1, Number(v)));
+          avMuted = avBaseVolume === 0;
+          prefs.volume = avBaseVolume;
+          savePrefs(prefs);
+          applyAvVolume();
         },
-        getVolume: () => {
-          try { return Number(player.getVolume?.() ?? 1); } catch { return 1; }
-        },
+        getVolume: () => (avMuted ? 0 : avBaseVolume),
+        setAudioBoost: () => applyAvVolume(),
         toggleMute: () => {
-          try {
-            const v = Number(player.getVolume?.() ?? 1);
-            player.setVolume?.(v > 0 ? 0 : 1);
-          } catch {}
+          avMuted = !avMuted;
+          if (!avMuted && avBaseVolume <= 0) avBaseVolume = 0.8;
+          applyAvVolume();
         },
         setPlaybackRate: (r) => {
           try { player.setPlaybackRate?.(r); } catch {}
@@ -1766,6 +1916,7 @@
         else if (engineName === 'movi') adapter = await mountMoviEngine(startSec);
         else if (engineName === 'avplayer') adapter = await mountAVPlayerEngine(startSec);
         else throw new Error('Motor desconocido: ' + engineName);
+        applyAspectToMedia();
       } catch (err) {
         console.warn(`ANTOO Universal Player (${engineName}):`, err);
         await attemptFailover(err?.message || 'Error al iniciar el motor.');
@@ -1847,7 +1998,6 @@
     aspectSelect.onchange = () => setAspect(aspectSelect.value);
     brightRange.oninput = () => setBrightness(Number(brightRange.value));
     boostRange.oninput = () => {
-      adapter?.ensureAudioBoost?.();
       setAudioBoost(Number(boostRange.value));
     };
     subThemeSelect.onchange = () => setSubTheme(subThemeSelect.value);
@@ -2083,38 +2233,39 @@
       if (isLocked) return;
 
       const key = e.key.toLowerCase();
+      const unifiedEngine = currentEngine === 'native' || currentEngine === 'movi';
       if (key === ' ' || key === 'k') {
-        if (currentEngine === 'native') {
+        if (unifiedEngine) {
           e.preventDefault();
           adapter?.togglePlay?.();
           awakeHud();
         }
       } else if (key === 'arrowleft' || key === 'j') {
-        if (currentEngine === 'native') {
+        if (unifiedEngine) {
           e.preventDefault();
           seekBy(-10);
         }
       } else if (key === 'arrowright' || key === 'l') {
-        if (currentEngine === 'native') {
+        if (unifiedEngine) {
           e.preventDefault();
           seekBy(10);
         }
       } else if (key === 'arrowup') {
-        if (currentEngine === 'native') {
+        if (unifiedEngine) {
           e.preventDefault();
           const v = Math.min(1, (adapter?.getVolume?.() ?? 1) + 0.05);
           adapter?.setVolume?.(v);
           showOsd(`Volumen ${Math.round(v * 100)}%`, { progress: v * 100 });
         }
       } else if (key === 'arrowdown') {
-        if (currentEngine === 'native') {
+        if (unifiedEngine) {
           e.preventDefault();
           const v = Math.max(0, (adapter?.getVolume?.() ?? 1) - 0.05);
           adapter?.setVolume?.(v);
           showOsd(`Volumen ${Math.round(v * 100)}%`, { progress: v * 100 });
         }
       } else if (key === 'm') {
-        if (currentEngine === 'native') {
+        if (unifiedEngine) {
           e.preventDefault();
           adapter?.toggleMute?.();
           showOsd((adapter?.getVolume?.() ?? 0) === 0 ? 'Silenciado' : 'Sonido activo', { side: 'top' });
@@ -2131,7 +2282,7 @@
       } else if (key === 'p' && currentEngine === 'native') {
         e.preventDefault();
         void adapter?.togglePiP?.();
-      } else if (/^[0-9]$/.test(key) && currentEngine === 'native') {
+      } else if (/^[0-9]$/.test(key) && unifiedEngine) {
         const dur = adapter?.getDuration?.() || 0;
         if (dur > 0) {
           e.preventDefault();

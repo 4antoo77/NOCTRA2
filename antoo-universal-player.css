@@ -48,11 +48,14 @@
 .aup-media-layer > video,
 .aup-media-layer > movi-player,
 .aup-media-layer > .avplayer-ui-container,
-.aup-media-layer > #avplayer-ui-container {
+.aup-media-layer > #avplayer-ui-container,
+.aup-media-layer > .aup-av-host {
   width: 100%;
   height: 100%;
   display: block;
   background: #000;
+  transition: transform 0.2s ease;
+  transform-origin: center center;
 }
 
 .aup-media-layer > video {
@@ -61,40 +64,6 @@
 
 .aup-stage[data-engine="movi"] .aup-media-layer > movi-player {
   pointer-events: none;
-}
-
-.aup-stage[data-aspect="cover"] .aup-media-layer > video,
-.aup-stage[data-aspect="cover"] .aup-media-layer canvas {
-  object-fit: cover !important;
-  width: 100% !important;
-  height: 100% !important;
-}
-
-.aup-stage[data-aspect="16:9"] .aup-media-layer > video,
-.aup-stage[data-aspect="16:9"] .aup-media-layer > movi-player,
-.aup-stage[data-aspect="16:9"] .aup-media-layer > .avplayer-ui-container {
-  aspect-ratio: 16 / 9;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: fill;
-}
-
-.aup-stage[data-aspect="21:9"] .aup-media-layer > video,
-.aup-stage[data-aspect="21:9"] .aup-media-layer > movi-player,
-.aup-stage[data-aspect="21:9"] .aup-media-layer > .avplayer-ui-container {
-  aspect-ratio: 21 / 9;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: cover;
-}
-
-.aup-stage[data-aspect="4:3"] .aup-media-layer > video,
-.aup-stage[data-aspect="4:3"] .aup-media-layer > movi-player,
-.aup-stage[data-aspect="4:3"] .aup-media-layer > .avplayer-ui-container {
-  aspect-ratio: 4 / 3;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: fill;
 }
 
 /* Capa de subtítulos universal (funciona en Nativo, Movi y AVPlayer) */

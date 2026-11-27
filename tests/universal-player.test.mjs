@@ -197,3 +197,55 @@ test('watch-state.js exposes getNext and playNext for Universal Player auto-next
   ws.setQueue([ep1, ep2], ep2, 'Mi Serie', '1');
   assert.equal(ws.getNext(), null);
 });
+
+test('antoo-player-core: computeAspectStyle handles contain, cover (same-ratio zoom vs different-ratio fill), fill, 16:9, 21:9, and 4:3', () => {
+  const core = loadCore();
+
+  assert.deepEqual({ ...core.computeAspectStyle('contain', 1280, 720, 1920, 1080) }, {
+    width: '100%', height: '100%', objectFit: 'contain', scale: 1, scaleX: 1, scaleY: 1
+  });
+
+  // Same ratio (16:9 video inside 16:9 stage) applies visible 1.24x zoom for cover
+  assert.deepEqual({ ...core.computeAspectStyle('cover', 1280, 720, 1920, 1080) }, {
+    width: '100%', height: '100%', objectFit: 'cover', scale: 1.24, scaleX: 1.24, scaleY: 1.24
+  });
+
+  // Different ratio (21:9 cinema video inside 16:9 stage) fills via object-fit: cover and uniform 1.3333x canvas scale
+  assert.deepEqual({ ...core.computeAspectStyle('cover', 1280, 720, 2560, 1080) }, {
+    width: '100%', height: '100%', objectFit: 'cover', scale: 1, scaleX: 1.3333, scaleY: 1.3333
+  });
+
+  // Stretch fill on 21:9 video inside 16:9 box stretches Y by 1.3333x without cropping X
+  assert.deepEqual({ ...core.computeAspectStyle('fill', 1280, 720, 2560, 1080) }, {
+    width: '100%', height: '100%', objectFit: 'fill', scale: 1, scaleX: 1, scaleY: 1.3333
+  });
+
+  // 4:3 inside 16:9 box narrows width to 75% at full height (scaleX 0.75, scaleY 1)
+  assert.deepEqual({ ...core.computeAspectStyle('4:3', 1280, 720, 1920, 1080) }, {
+    width: '75.00%', height: '100%', objectFit: 'fill', scale: 1, scaleX: 0.75, scaleY: 1
+  });
+
+  // 21:9 inside 16:9 box narrows height to ~76.19%
+  assert.deepEqual({ ...core.computeAspectStyle('21:9', 1280, 720, 1920, 1080) }, {
+    width: '100%', height: '76.19%', objectFit: 'cover', scale: 1, scaleX: 1, scaleY: 0.7619
+  });
+
+  // 16:9 inside ultra-wide 21:9 box keeps 16:9 proportions (scaleX 1, scaleY 1 since drawW is already 16:9)
+  assert.deepEqual({ ...core.computeAspectStyle('16:9', 2100, 900, 1920, 1080) }, {
+    width: '76.19%', height: '100%', objectFit: 'fill', scale: 1, scaleX: 1, scaleY: 1
+  });
+});
+
+test('antoo-player-core: computeBoostedVolume scales base volume by 100%-200% boost and clamps safely', () => {
+  const core = loadCore();
+  assert.equal(core.computeBoostedVolume(1, 100, 2), 1);
+  assert.equal(core.computeBoostedVolume(1, 180, 2), 1.8);
+  assert.equal(core.computeBoostedVolume(1, 200, 2), 2);
+  assert.equal(core.computeBoostedVolume(0.5, 200, 2), 1);
+  assert.equal(core.computeBoostedVolume(0, 200, 2), 0);
+  // Out-of-bounds inputs clamp safely
+  assert.equal(core.computeBoostedVolume(1, 350, 2), 2);
+  assert.equal(core.computeBoostedVolume(1, 50, 2), 1);
+  assert.equal(core.computeBoostedVolume(-0.5, 150, 2), 0);
+});
+
