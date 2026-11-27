@@ -59,6 +59,10 @@
   object-fit: var(--aup-video-fit, contain);
 }
 
+.aup-stage[data-engine="movi"] .aup-media-layer > movi-player {
+  pointer-events: none;
+}
+
 .aup-stage[data-aspect="cover"] .aup-media-layer > video,
 .aup-stage[data-aspect="cover"] .aup-media-layer canvas {
   object-fit: cover !important;
@@ -153,7 +157,6 @@
   pointer-events: auto;
 }
 
-.aup-stage[data-engine="movi"] .aup-gesture-surface,
 .aup-stage[data-engine="avplayer"] .aup-gesture-surface {
   pointer-events: none;
 }
