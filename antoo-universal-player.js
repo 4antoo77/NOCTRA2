@@ -729,7 +729,12 @@
 
     // --- Utilidades de interfaz ---
     function setHintText(text) {
-      if (hint && text) hint.textContent = text;
+      if (!hint) return;
+      const value = String(text || '').trim();
+      hint.textContent = value;
+      if (hint.classList?.contains('hint')) {
+        hint.hidden = !value;
+      }
     }
 
     function showLoader(title, subtitle = '') {
@@ -1141,7 +1146,7 @@
         centerPlayBtn.hidden = true;
         void acquireWakeLock();
         awakeHud();
-        setHintText('Reproduciendo con motor Nativo HTML5 (aceleración hardware).');
+        setHintText('');
       };
 
       const onReadyFrame = () => {
@@ -1361,7 +1366,7 @@
         hideLoader();
         void acquireWakeLock();
         awakeHud();
-        setHintText('Reproduciendo con Movi Player MKV. Cambia audio/subtítulos desde el menú integrado o Ajustes (⚙).');
+        setHintText('');
       };
 
       const onWaiting = () => {
@@ -1498,6 +1503,7 @@
       if (disposed || myRun !== runCounter || !player) return null;
       playbackStarted = true;
       hideLoader();
+      setHintText('');
       void acquireWakeLock();
       awakeHud();
       if (startSec > 10) showResumeBanner(startSec);

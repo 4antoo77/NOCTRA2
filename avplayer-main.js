@@ -69,7 +69,10 @@
   }
 
   function setHint(hint, message) {
-    if (hint && message) hint.textContent = message;
+    if (!hint) return;
+    const value = String(message || '').trim();
+    hint.textContent = value;
+    if (hint.classList?.contains('hint')) hint.hidden = !value;
   }
 
   async function stop() {
@@ -112,7 +115,7 @@
     await stop();
     const runId = ++serial;
 
-    setHint(hint, 'Preparando reproductor MKV…');
+    setHint(hint, '');
     frame.replaceChildren();
     dialog.classList.add('antoo-avplayer-active');
 
@@ -199,7 +202,7 @@
         window.noctraWatchState.attach(player, { media, resumeAt: targetSec, timeScale: 1000 });
       }
 
-      setHint(hint, 'Audio, subtítulos y formato disponibles en los ajustes (⚙) del reproductor.');
+      setHint(hint, '');
       return player;
     } catch (error) {
       if (runId === serial) {

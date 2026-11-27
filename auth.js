@@ -220,7 +220,8 @@
       $('drive-open').href=m.drive||'https://drive.google.com/file/d/'+encodeURIComponent(fileId)+'/view';
       const row=$('quality').closest('label');
       if(row)row.hidden=true;
-      hint.textContent='Preparando reproductor universal. Espera unos momentos.';
+      hint.textContent='';
+      hint.hidden=true;
       $('frame-container').textContent='Cargando reproductor…';
       if(!dialog.open)dialog.showModal();
       $('retry').onclick=()=>cloudApi.play(m);
@@ -310,19 +311,10 @@
             if(playId!==playRequest)return;
           }
           window.noctraWatchState?.attach?.(mediaPlayer,{media:m,resumeAt,timeScale:1});
-          const tracks=el.player?.getAudioTracks?.()||[];
-          if(tracks.length>1){
-            hint.textContent='Hay '+tracks.length+' pistas de audio en el archivo. Cámbialas en los controles de Movi Player.';
-          }else if(tracks.length===1){
-            hint.textContent='Movi Player ha detectado una pista de audio en este archivo. Las opciones disponibles aparecen en los controles.';
-          }else{
-            hint.textContent='Reproducción original del MKV. Los idiomas y subtítulos aparecerán dentro de Movi Player cuando se detecten.';
-          }
+          hint.textContent='';hint.hidden=true;
         });
         el.addEventListener('trackschange',()=>{
           if(playId!==playRequest)return;
-          const tracks=el.player?.getAudioTracks?.()||[];
-          if(tracks.length>1)hint.textContent='Hay '+tracks.length+' pistas de audio. Usa los controles de Movi Player para elegir idioma.';
         });
         // Aviso sencillo durante la preparación inicial o nuevas esperas.
         // No representa el progreso de descarga ni altera el motor Movi.
@@ -337,18 +329,18 @@
         el.addEventListener('waiting',()=>{
           if(playId!==playRequest)return;
           notice.hidden=false;
-          hint.textContent='Es normal que esta película tarde un poco en comenzar. Espera mientras se prepara.';
         });
         el.addEventListener('playing',()=>{
           if(playId!==playRequest)return;
           notice.hidden=true;
-          hint.textContent='Reproduciendo con Movi Player.';
+          hint.textContent='';hint.hidden=true;
         });
         el.addEventListener('error',()=>{
           if(playId!==playRequest)return;
           notice.hidden=true;
           window.noctraWatchState?.reportError?.(m,'MEDIA_FORMAT');
-          hint.textContent='Movi Player no pudo abrir este archivo. Comprueba el formato y la conexión.';
+          hint.textContent='No se pudo abrir este archivo. Comprueba el formato y la conexión.';
+          hint.hidden=false;
         });
         activePlayer=el;
         $('frame-container').replaceChildren(el,notice);
@@ -360,8 +352,10 @@
         // Movi Player es el único reproductor. La preparación de este MKV
         // puede tardar; la interfaz indica el estado sin superponer otro player.
         if(typeof el.play==='function')Promise.resolve(el.play()).catch(()=>{
-          if(playId===playRequest&&dialog.open)
+          if(playId===playRequest&&dialog.open){
             hint.textContent='Toca ▶ en el reproductor para iniciar el video con audio.';
+            hint.hidden=false;
+          }
         });
 
       }catch(e){
@@ -371,6 +365,7 @@
           ?'Este archivo no está publicado. Ve a Administrar → Publicar catálogo actual.'
           :e.message;
         hint.textContent='Error al iniciar el reproductor: '+message;
+        hint.hidden=false;
         $('frame-container').textContent=message;
         if(typeof toast==='function')toast(message);
       }
