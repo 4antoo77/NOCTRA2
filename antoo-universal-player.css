@@ -1026,7 +1026,7 @@ body.abyss-noctra dialog#player.aup-dialog-immersive #frame-container,
 }
 
 /* Modo inmersivo de pantalla completa para iOS/iPadOS y contenedores independientes */
-.aup-stage.aup-immersive-fs:not(.aup-force-landscape) {
+.aup-stage.aup-immersive-fs {
   position: fixed !important;
   inset: 0 !important;
   width: 100vw !important;
@@ -1037,48 +1037,6 @@ body.abyss-noctra dialog#player.aup-dialog-immersive #frame-container,
   z-index: 99999 !important;
   border-radius: 0 !important;
   background: #000 !important;
-}
-
-/* Modo horizontal automático en móviles y tablets cuando el navegador no soporta bloqueo nativo (ej. iOS/iPadOS) */
-.aup-stage.aup-force-landscape {
-  position: fixed !important;
-  top: 50% !important;
-  left: 50% !important;
-  width: 100dvh !important;
-  height: 100vw !important;
-  max-width: none !important;
-  max-height: none !important;
-  min-height: 0 !important;
-  transform: translate(-50%, -50%) rotate(90deg) !important;
-  transform-origin: center center !important;
-  z-index: 99999 !important;
-  border-radius: 0 !important;
-  background: #000 !important;
-}
-
-.aup-stage.aup-force-landscape .aup-topbar {
-  padding: 12px max(18px, env(safe-area-inset-bottom)) 20px max(18px, env(safe-area-inset-top));
-}
-
-.aup-stage.aup-force-landscape .aup-bottombar {
-  padding: 20px max(18px, env(safe-area-inset-bottom)) 12px max(18px, env(safe-area-inset-top));
-}
-
-.aup-stage.aup-force-landscape .aup-drawer-backdrop {
-  position: absolute !important;
-  inset: 0 !important;
-  align-items: stretch !important;
-  justify-content: flex-end !important;
-}
-
-.aup-stage.aup-force-landscape .aup-drawer {
-  width: min(390px, 78%) !important;
-  height: 100% !important;
-  max-height: 100% !important;
-  border-top: 0 !important;
-  border-left: 1px solid var(--aup-border) !important;
-  border-radius: 0 !important;
-  padding-bottom: 0 !important;
 }
 
 /* Adaptación móvil (<= 700px): hoja inferior para ajustes y objetivos táctiles >= 44px */
@@ -1097,18 +1055,18 @@ body.abyss-noctra dialog#player.aup-dialog-immersive #frame-container,
     display: none;
   }
 
-  .aup-stage:not(.aup-force-landscape) .aup-drawer-backdrop {
+  .aup-drawer-backdrop {
     align-items: flex-end;
     justify-content: center;
   }
 
-  .aup-stage:not(:fullscreen):not(:-webkit-full-screen):not(.aup-force-landscape) .aup-drawer-backdrop {
+  .aup-stage:not(:fullscreen):not(:-webkit-full-screen):not(.aup-immersive-fs) .aup-drawer-backdrop {
     position: fixed;
     inset: 0;
     z-index: 9999;
   }
 
-  .aup-stage:not(.aup-force-landscape) .aup-drawer {
+  .aup-drawer {
     width: 100%;
     height: min(74dvh, 520px);
     max-height: 86%;
@@ -1117,7 +1075,7 @@ body.abyss-noctra dialog#player.aup-dialog-immersive #frame-container,
     border-radius: 18px 18px 0 0;
   }
 
-  .aup-stage:not(:fullscreen):not(:-webkit-full-screen):not(.aup-force-landscape) .aup-drawer {
+  .aup-stage:not(:fullscreen):not(:-webkit-full-screen):not(.aup-immersive-fs) .aup-drawer {
     max-height: 84dvh;
     padding-bottom: env(safe-area-inset-bottom);
   }
@@ -1136,15 +1094,15 @@ body.abyss-noctra dialog#player.aup-dialog-immersive #frame-container,
     bottom: 72px;
   }
 
-  .aup-stage:not(.aup-force-landscape) .aup-bottombar {
+  .aup-bottombar {
     padding: 20px 10px max(10px, env(safe-area-inset-bottom)) 10px;
   }
 
-  .aup-stage:not(.aup-force-landscape) .aup-mobile-compact-hide {
+  .aup-mobile-compact-hide {
     display: none;
   }
 
-  .aup-stage:not(.aup-force-landscape) .aup-time-btn {
+  .aup-time-btn {
     font-size: 12px;
     padding: 4px 6px;
   }

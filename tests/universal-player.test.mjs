@@ -294,7 +294,7 @@ test('antoo-player-core: computeSubtitleStyleSpec returns consistent sizes, them
   assert.equal(smOutline.moviPaddingBottom, '13%');
 });
 
-test('antoo-player-core: detectCapabilities identifies tablets and shouldUseRotatedLandscape triggers on portrait touch fullscreen', () => {
+test('antoo-player-core & universal-player: tablet detection works, auto-rotation is disabled, and Movi subtitle switching never blocks with prefetchActiveSubtitleStream', () => {
   const core = loadCore();
   const androidTablet = core.detectCapabilities({
     navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36', maxTouchPoints: 5 },
@@ -304,25 +304,18 @@ test('antoo-player-core: detectCapabilities identifies tablets and shouldUseRota
   assert.equal(androidTablet.isTablet, true);
   assert.equal(androidTablet.isTouchDevice, true);
 
-  // Portrait phone in fullscreen without hardware orientation lock -> rotate via CSS
-  assert.equal(core.shouldUseRotatedLandscape({
-    isTouchDevice: true, isFullscreenOrImmersive: true, viewportW: 390, viewportH: 844, orientationLocked: false
-  }), true);
+  const playerJs = fs.readFileSync(path.join(ROOT, 'antoo-universal-player.js'), 'utf8');
+  const playerCss = fs.readFileSync(path.join(ROOT, 'antoo-universal-player.css'), 'utf8');
 
-  // Already physically landscape -> do not double rotate
-  assert.equal(core.shouldUseRotatedLandscape({
-    isTouchDevice: true, isFullscreenOrImmersive: true, viewportW: 844, viewportH: 390, orientationLocked: false
-  }), false);
+  // Auto-rotation removed
+  assert.equal(playerJs.includes('screen.orientation.lock'), false);
+  assert.equal(playerJs.includes('aup-force-landscape'), false);
+  assert.equal(playerCss.includes('aup-force-landscape'), false);
 
-  // Hardware orientation already locked -> do not double rotate
-  assert.equal(core.shouldUseRotatedLandscape({
-    isTouchDevice: true, isFullscreenOrImmersive: true, viewportW: 390, viewportH: 844, orientationLocked: true
-  }), false);
-
-  // Desktop non-touch -> never rotate
-  assert.equal(core.shouldUseRotatedLandscape({
-    isTouchDevice: false, isFullscreenOrImmersive: true, viewportW: 600, viewportH: 900, orientationLocked: false
-  }), false);
+  // Never call Movi's blocking HTTP full-file subtitle scan in executable code
+  const playerJsNoComments = playerJs.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.equal(playerJsNoComments.includes('prefetchActiveSubtitleStream('), false);
 });
+
 
 

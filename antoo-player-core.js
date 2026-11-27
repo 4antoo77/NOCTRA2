@@ -506,17 +506,6 @@
     };
   }
 
-  function shouldUseRotatedLandscape({
-    isTouchDevice = false,
-    isFullscreenOrImmersive = false,
-    viewportW = 0,
-    viewportH = 0,
-    orientationLocked = false
-  } = {}) {
-    if (!isTouchDevice || !isFullscreenOrImmersive || orientationLocked) return false;
-    return Number(viewportH) > Number(viewportW) && Number(viewportW) > 0;
-  }
-
   const api = Object.freeze({
     ASPECT_MODES,
     SPEED_OPTIONS,
@@ -542,8 +531,7 @@
     computeGestureDelta,
     computeAspectStyle,
     computeBoostedVolume,
-    computeSubtitleStyleSpec,
-    shouldUseRotatedLandscape
+    computeSubtitleStyleSpec
   });
 
   if (globalScope) globalScope.antooPlayerCore = api;

@@ -117,8 +117,7 @@
     let adapter = null;
     let isLocked = false;
     let isImmersive = false;
-    let isForceLandscape = false;
-    let orientationLocked = false;
+    let subSwitchSeq = 0;
     let hudVisible = true;
     let hudTimer = 0;
     let osdTimer = 0;
@@ -1136,77 +1135,28 @@
       }
     }
 
-    // --- Pantalla completa universal (Nativa + Horizontal automático en móviles y tablets) ---
+    // --- Pantalla completa universal (Nativa + modo inmersivo en iOS/iPadOS) ---
     function isNativeFs() {
       const el = document.fullscreenElement || document.webkitFullscreenElement;
       return Boolean(el && (el === stage || stage.contains(el) || el === container));
     }
 
-    function setForceLandscape(active) {
-      isForceLandscape = Boolean(active);
-      stage.classList.toggle('aup-force-landscape', isForceLandscape);
-      document.documentElement.classList.toggle('aup-immersive-lock', isImmersive || isForceLandscape);
-      dialog?.classList.toggle('aup-dialog-immersive', isImmersive || isForceLandscape);
-      setTimeout(applyAspectToMedia, 40);
-    }
-
-    function syncLandscapeFallback() {
-      const inFs = isNativeFs() || isImmersive;
-      if (!inFs) {
-        if (isForceLandscape) setForceLandscape(false);
-        return;
-      }
-      const needRotate = core.shouldUseRotatedLandscape({
-        isTouchDevice: Boolean(capabilities.isMobile || capabilities.isTablet || capabilities.isTouchDevice),
-        isFullscreenOrImmersive: inFs,
-        viewportW: window.innerWidth,
-        viewportH: window.innerHeight,
-        orientationLocked
-      });
-      if (needRotate !== isForceLandscape) {
-        setForceLandscape(needRotate);
-      }
-    }
-
-    async function lockLandscapeOrientation() {
-      orientationLocked = false;
-      if (!screen.orientation || typeof screen.orientation.lock !== 'function') return false;
-      for (const mode of ['landscape', 'landscape-primary']) {
-        try {
-          await screen.orientation.lock(mode);
-          // Comprobar si el dispositivo realmente giró a horizontal (algunos navegadores/WebViews resuelven sin rotar)
-          if (window.innerWidth > window.innerHeight) {
-            orientationLocked = true;
-            return true;
-          }
-          await new Promise((r) => setTimeout(r, 120));
-          orientationLocked = window.innerWidth > window.innerHeight;
-          return orientationLocked;
-        } catch {}
-      }
-      return false;
-    }
-
     function syncFsButton() {
-      const active = isNativeFs() || isImmersive || isForceLandscape;
+      const active = isNativeFs() || isImmersive;
       fsBtn.innerHTML = active ? ICONS.fsExit : ICONS.fsEnter;
       fsBtn.setAttribute('aria-label', active ? 'Salir de pantalla completa' : 'Pantalla completa');
     }
 
     async function enterFullscreen() {
       if (isNativeFs() || isImmersive) return;
-      const isTouch = Boolean(capabilities.isMobile || capabilities.isTablet || capabilities.isTouchDevice);
 
       if (capabilities.isIOS) {
-        // En iOS / iPadOS Safari, modo inmersivo + giro horizontal automático si está en vertical
         isImmersive = true;
         stage.classList.add('aup-immersive-fs');
         document.documentElement.classList.add('aup-immersive-lock');
         dialog?.classList.add('aup-dialog-immersive');
-        await lockLandscapeOrientation();
-        syncLandscapeFallback();
         syncFsButton();
-        setTimeout(() => { syncLandscapeFallback(); applyAspectToMedia(); }, 140);
+        setTimeout(applyAspectToMedia, 80);
         return;
       }
 
@@ -1214,12 +1164,8 @@
       if (req) {
         try {
           await Promise.resolve(req.call(stage, { navigationUI: 'hide' }));
-          if (isTouch) {
-            await lockLandscapeOrientation();
-            syncLandscapeFallback();
-            setTimeout(() => { syncLandscapeFallback(); applyAspectToMedia(); }, 160);
-          }
           syncFsButton();
+          setTimeout(applyAspectToMedia, 80);
           return;
         } catch {}
       }
@@ -1228,18 +1174,11 @@
       stage.classList.add('aup-immersive-fs');
       document.documentElement.classList.add('aup-immersive-lock');
       dialog?.classList.add('aup-dialog-immersive');
-      if (isTouch) {
-        await lockLandscapeOrientation();
-        syncLandscapeFallback();
-        setTimeout(() => { syncLandscapeFallback(); applyAspectToMedia(); }, 140);
-      }
       syncFsButton();
+      setTimeout(applyAspectToMedia, 80);
     }
 
     async function exitFullscreen() {
-      orientationLocked = false;
-      try { screen.orientation?.unlock?.(); } catch {}
-      if (isForceLandscape) setForceLandscape(false);
       if (isNativeFs()) {
         try {
           await Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen)?.call(document));
@@ -1256,38 +1195,23 @@
     }
 
     function toggleFullscreen() {
-      if (isNativeFs() || isImmersive || isForceLandscape) void exitFullscreen();
+      if (isNativeFs() || isImmersive) void exitFullscreen();
       else void enterFullscreen();
     }
 
     on(document, 'fullscreenchange', () => {
-      if (!isNativeFs()) {
-        orientationLocked = false;
-        try { screen.orientation?.unlock?.(); } catch {}
-        if (isForceLandscape && !isImmersive) setForceLandscape(false);
-      } else {
-        syncLandscapeFallback();
-      }
       syncFsButton();
+      setTimeout(applyAspectToMedia, 60);
     });
     on(document, 'webkitfullscreenchange', () => {
-      syncLandscapeFallback();
       syncFsButton();
+      setTimeout(applyAspectToMedia, 60);
     });
     on(window, 'orientationchange', () => {
-      setTimeout(() => {
-        if (window.innerWidth > window.innerHeight && isForceLandscape) {
-          setForceLandscape(false);
-        } else {
-          syncLandscapeFallback();
-        }
-        applyAspectToMedia();
-      }, 120);
+      setTimeout(applyAspectToMedia, 120);
     });
     on(window, 'resize', () => {
-      if (window.innerWidth > window.innerHeight && isForceLandscape) {
-        setForceLandscape(false);
-      }
+      applyAspectToMedia();
     });
 
     // --- Acciones de reproducción compartidas ---
@@ -2021,18 +1945,26 @@
             const val = id === '' || id == null ? null : (Number.isNaN(Number(id)) ? id : Number(id));
             const tracks = api.getSubtitleTracks?.() || [];
             const targetTrack = val == null ? null : tracks.find(t => String(t.id) === String(val)) || null;
+            // Limpiar el subtítulo anterior inmediatamente al cambiar de pista
+            try { api.videoRenderer?.clearSubtitles?.(); } catch {}
+            // Evitar que Movi ejecute un escaneo HTTP completo del MKV (prefetchActiveSubtitleStream)
+            // cuando hay un desfase distinto de 0 al cambiar de pista, lo cual congela el video remoto.
+            let savedDelay = 0;
+            try {
+              savedDelay = Number(api.videoRenderer?.getSubtitleDelay?.() ?? 0) || 0;
+              if (savedDelay !== 0) api.videoRenderer?.setSubtitleDelay?.(0);
+            } catch {}
             let result = true;
-            if (typeof api.selectSubtitleTrack === 'function') {
-              result = await Promise.resolve(api.selectSubtitleTrack(val));
-            } else if (typeof el.pickSubtitleTrack === 'function') {
-              result = await Promise.resolve(el.pickSubtitleTrack(val));
-            }
-            if (val != null && result !== false) {
-              try {
-                if (typeof api.prefetchActiveSubtitleStream === 'function') {
-                  void Promise.resolve(api.prefetchActiveSubtitleStream()).catch(() => {});
-                }
-              } catch {}
+            try {
+              if (typeof api.selectSubtitleTrack === 'function') {
+                result = await Promise.resolve(api.selectSubtitleTrack(val));
+              } else if (typeof el.pickSubtitleTrack === 'function') {
+                result = await Promise.resolve(el.pickSubtitleTrack(val));
+              }
+            } finally {
+              if (savedDelay !== 0) {
+                try { api.videoRenderer?.setSubtitleDelay?.(savedDelay); } catch {}
+              }
             }
             return { ok: result !== false, track: targetTrack };
           } catch {
@@ -2043,18 +1975,18 @@
           try {
             const val = Number(delaySec) || 0;
             const api = moviApi();
-            el.setSubtitleDelay?.(val);
-            api.setSubtitleDelay?.(val);
-            api.videoRenderer?.setSubtitleDelay?.(val);
-            if (val !== 0 && typeof api.prefetchActiveSubtitleStream === 'function') {
-              void Promise.resolve(api.prefetchActiveSubtitleStream()).catch(() => {});
+            // Aplicar directamente sobre videoRenderer (en memoria) para no disparar
+            // api.prefetchActiveSubtitleStream(), que pausa el video y re-escanea todo el archivo MKV.
+            if (typeof api.videoRenderer?.setSubtitleDelay === 'function') {
+              api.videoRenderer.setSubtitleDelay(val);
             }
+            try { el._subtitleDelay = val; } catch {}
           } catch {}
         },
         getSubtitleDelay: () => {
           try {
             const api = moviApi();
-            return Number(api.videoRenderer?.getSubtitleDelay?.() ?? api.getSubtitleDelay?.() ?? el.getSubtitleDelay?.() ?? 0);
+            return Number(api.videoRenderer?.getSubtitleDelay?.() ?? el._subtitleDelay ?? 0);
           } catch { return 0; }
         },
         applySubtitleStyle: (spec, { hidden = false } = {}) => {
@@ -2314,6 +2246,7 @@
       showOsd(`Audio: ${label}`, { side: 'top', durationMs: 1200 });
     };
     embeddedSubSelect.onchange = async () => {
+      const seq = ++subSwitchSeq;
       const val = embeddedSubSelect.value;
       embeddedSubNote.hidden = true;
       if (val) {
@@ -2327,6 +2260,7 @@
         lastEmbeddedSubId = val;
       }
       const res = await Promise.resolve(adapter?.selectSubtitleTrack?.(val));
+      if (disposed || seq !== subSwitchSeq) return;
       if (val && res && res.ok === false) {
         const isImg = res.track?.subtitleType === 'image' || /pgs|dvd_sub|vobsub|dvb_sub/i.test(String(res.track?.codec || ''));
         embeddedSubNote.textContent = isImg
@@ -2429,13 +2363,9 @@
     };
     nextCancelBtn.onclick = () => { nextCard.hidden = true; };
 
-    // --- Scrubbing en la línea de tiempo (mouse + touch, compatible con modo horizontal rotado 90°) ---
+    // --- Scrubbing en la línea de tiempo (mouse + touch) ---
     function ratioFromPointerEvent(e) {
       const rect = timelineWrap.getBoundingClientRect();
-      if (isForceLandscape) {
-        if (!rect.height) return 0;
-        return Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-      }
       if (!rect.width) return 0;
       return Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     }
@@ -2497,9 +2427,7 @@
       }
       if (!usesUnifiedControls()) return;
       const rect = gestureSurface.getBoundingClientRect();
-      const xRatio = isForceLandscape
-        ? (rect.height ? (e.clientY - rect.top) / rect.height : 0.5)
-        : (rect.width ? (e.clientX - rect.left) / rect.width : 0.5);
+      const xRatio = rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
       dragState = {
         pointerId: e.pointerId,
         startX: e.clientX,
@@ -2522,24 +2450,20 @@
 
     on(gestureSurface, 'pointermove', (e) => {
       if (!dragState || e.pointerId !== dragState.pointerId || isLocked || !usesUnifiedControls()) return;
-      const rawDx = e.clientX - dragState.startX;
-      const rawDy = e.clientY - dragState.startY;
-      // En modo horizontal rotado 90° horario, "arriba" en el video corresponde a deslizar hacia la derecha (+rawDx)
-      const dx = isForceLandscape ? rawDy : rawDx;
-      const dy = isForceLandscape ? -rawDx : rawDy;
+      const dx = e.clientX - dragState.startX;
+      const dy = e.clientY - dragState.startY;
       if (!dragState.dragging && Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx) * 1.4 && dragState.side !== 'center') {
         dragState.dragging = true;
         clearTimeout(holdTimer);
       }
       if (!dragState.dragging) return;
       const rect = gestureSurface.getBoundingClientRect();
-      const verticalSpan = isForceLandscape ? rect.width : rect.height;
       if (dragState.side === 'left') {
-        const nextBright = core.computeGestureDelta(dragState.startVal, dy, verticalSpan, 40, 150);
+        const nextBright = core.computeGestureDelta(dragState.startVal, dy, rect.height, 40, 150);
         setBrightness(nextBright);
         showOsd(`Brillo ${Math.round(nextBright)}%`, { progress: ((nextBright - 40) / 110) * 100, durationMs: 700 });
       } else if (dragState.side === 'right') {
-        const nextVol = core.computeGestureDelta(dragState.startVal, dy, verticalSpan, 0, 1);
+        const nextVol = core.computeGestureDelta(dragState.startVal, dy, rect.height, 0, 1);
         adapter?.setVolume?.(nextVol);
         showOsd(`Volumen ${Math.round(nextVol * 100)}%`, { progress: nextVol * 100, durationMs: 700 });
       }
