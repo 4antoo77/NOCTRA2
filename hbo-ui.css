@@ -930,20 +930,6 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden !importan
 html body.abyss-noctra dialog { overscroll-behavior: contain; }
 
 
-/* ═══════════ Series: cuadrícula grande ═══════════ */
-.hbo-series-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(260px, 26vw, 420px), 1fr)); gap: clamp(22px, 2.4vw, 34px) clamp(12px, 1.4vw, 20px); margin: 0; padding: 0; }
-.hbo-series-grid[hidden] { display: none; }
-body.hbo-series-grid-on #real-grid { display: none !important; }
-.hbo-series-grid .hbo-tile, .hbo-series-grid .hbo-tile--wide { width: 100%; }
-.hbo-series-grid .hbo-art { border-radius: 10px; }
-.hbo-series-grid .hbo-tile-info { position: static; opacity: 1; display: flex !important; padding: 12px 2px 0; background: none; pointer-events: none; transform: none !important; }
-.hbo-series-grid .hbo-tile-info strong { font: 700 clamp(16px, 1.3vw, 19px)/1.25 var(--hb-font); white-space: normal; }
-.hbo-series-grid .hbo-tile-info small { font: 400 13.5px/1.3 var(--hb-font); }
-.hbo-series-grid .hbo-art-fallback { font-size: clamp(18px, 2vw, 26px); }
-@media (max-width: 700px) {
-  .hbo-series-grid { grid-template-columns: 1fr; gap: 22px; }
-}
-
 /* Biblioteca de películas: portadas más grandes */
 html body.abyss-noctra .grid, html body.abyss-noctra #real-grid { grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 15vw, 240px), 1fr)); }
 @media (max-width: 700px) {
@@ -1030,3 +1016,18 @@ html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play {
 @media (min-width: 561px) and (max-width: 900px) {
   html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play { grid-template-columns: minmax(220px, 40%) minmax(0, 1fr); }
 }
+
+/* ═══════════ Botones: clics fiables y formas correctas ═══════════ */
+/* El comportamiento anterior ocultaba la barra al hacer scroll con pointer-events:none;
+   como aquí siempre se ve, el primer toque tras desplazarse se perdía. */
+html body.abyss-noctra #noctra-app > header,
+html body.abyss-noctra #noctra-app > header.noctra-header-hidden { pointer-events: auto !important; }
+html body.abyss-noctra .hbo-round,
+html body.abyss-noctra .hero .hero-actions .hbo-round,
+html body.abyss-noctra .hbo-page-copy .hbo-round {
+  box-sizing: border-box; padding: 0 !important; flex: 0 0 auto !important; aspect-ratio: 1 / 1;
+  display: inline-grid !important; place-items: center; line-height: 0;
+}
+html body.abyss-noctra .hbo-round svg { display: block; margin: 0; }
+html body.abyss-noctra .primary, html body.abyss-noctra .secondary { box-sizing: border-box; }
+html body.abyss-noctra .hero .hero-actions > button { flex-shrink: 0; }
