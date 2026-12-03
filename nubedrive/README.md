@@ -4,6 +4,8 @@ Pega enlaces de **MediaFire**, **Mega** o enlaces **directos**; el motor los des
 
 La página es `drive/index.html`. El motor (`nubedrive/`) es un servidor Python que hace el trabajo pesado.
 
+> **Windows en casa:** sigue [INSTALAR-WINDOWS.md](INSTALAR-WINDOWS.md) (incluye instalador).
+
 ## ¿Por qué hace falta un servidor?
 GitHub Pages y los Workers de Cloudflare no pueden descargar archivos de varios GB, descomprimir RAR ni ejecutar `megatools`. Necesitas **una máquina con Docker y disco** (un VPS, Oracle Cloud «Always Free», una PC en casa con Cloudflare Tunnel, Fly.io/Railway con volumen…). Calcula espacio para el archivo + su contenido descomprimido.
 
