@@ -274,7 +274,7 @@
     push(rail('Mi lista', saved));
 
     const seriesEntries = [...seriesMap.values()].map(series => ({ series }));
-    push(rail('Series', seriesEntries));
+    push(rail('Series', seriesEntries, { wide: true }));
 
     const genres = new Map();
     movies.forEach(m => {
@@ -421,6 +421,62 @@
     }).observe(detail, { childList: true });
   }
 
+  /* Selector de temporada desplegable (reutiliza los botones originales) */
+  function seasonPicker(tabs) {
+    const wrap = el('div', 'hbo-season-picker');
+    tabs.classList.add('hbo-season-source');
+    const buttons = () => [...tabs.querySelectorAll('button')];
+    const labelOf = b => b.textContent.trim();
+    const current = () => buttons().find(b => b.classList.contains('is-current') || b.getAttribute('aria-selected') === 'true') || buttons()[0];
+    const trigger = el('button', 'hbo-season-btn', '<span class="hbo-season-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+    trigger.type = 'button';
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    const menu = el('ul', 'hbo-season-menu');
+    menu.setAttribute('role', 'listbox');
+    menu.hidden = true;
+    const close = (focus) => { menu.hidden = true; trigger.setAttribute('aria-expanded', 'false'); wrap.classList.remove('is-open'); if (focus) trigger.focus(); };
+    const paint = () => {
+      const cur = current();
+      trigger.querySelector('.hbo-season-label').textContent = cur ? labelOf(cur) : 'Temporadas';
+      [...menu.children].forEach((li, i) => {
+        const on = buttons()[i] === cur;
+        li.setAttribute('aria-selected', String(on));
+        li.classList.toggle('is-on', on);
+      });
+    };
+    const build = () => {
+      menu.replaceChildren(...buttons().map(b => {
+        const li = el('li', 'hbo-season-item', '<span>' + esc(labelOf(b)) + '</span>' + ICON.check);
+        li.setAttribute('role', 'option');
+        li.tabIndex = -1;
+        const pick = () => { b.click(); close(true); setTimeout(paint, 0); };
+        li.addEventListener('click', pick);
+        li.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
+          if (e.key === 'ArrowDown') { e.preventDefault(); li.nextElementSibling?.focus(); }
+          if (e.key === 'ArrowUp') { e.preventDefault(); li.previousElementSibling?.focus(); }
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+        });
+        return li;
+      }));
+      paint();
+      wrap.classList.toggle('is-single', buttons().length < 2);
+    };
+    trigger.addEventListener('click', () => {
+      if (buttons().length < 2) return;
+      const open = menu.hidden;
+      if (open) { menu.hidden = false; trigger.setAttribute('aria-expanded', 'true'); wrap.classList.add('is-open'); (menu.querySelector('.is-on') || menu.firstElementChild)?.focus(); }
+      else close();
+    });
+    trigger.addEventListener('keydown', e => { if (e.key === 'ArrowDown' && menu.hidden) { e.preventDefault(); trigger.click(); } });
+    document.addEventListener('pointerdown', e => { if (!menu.hidden && !wrap.contains(e.target)) close(); });
+    new MutationObserver(() => { if (menu.children.length !== buttons().length) build(); else paint(); }).observe(tabs, { attributes: true, subtree: true, childList: true, attributeFilter: ['class', 'aria-selected'] });
+    wrap.append(trigger, menu, tabs);
+    build();
+    return wrap;
+  }
+
   /* Pantalla de episodios de una serie */
   function seriesItemsFor(name) {
     return catalog().filter(m => m.seriesName && ((m.seriesTitle || m.seriesName) === name || m.seriesName === name));
@@ -456,7 +512,7 @@
     const body = el('div', 'hbo-page-body');
     const bar = el('div', 'hbo-episodes-bar');
     bar.append(el('h3', null, 'Episodios'));
-    if (tabs) bar.append(tabs);
+    if (tabs) bar.append(seasonPicker(tabs));
     body.append(bar);
     if (list) body.append(list);
     page.append(hero, body, pageClose(dlg, closeOrig));
@@ -529,6 +585,43 @@
   if (headerNav) new MutationObserver(syncNav).observe(headerNav, { attributes: true, subtree: true, attributeFilter: ['class'] });
   new MutationObserver(syncNav).observe(body, { attributes: true, attributeFilter: ['class'] });
   if (grid) new MutationObserver(syncNav).observe(grid, { childList: true });
+
+  /* Series: cuadrícula grande con imágenes panorámicas */
+  const seriesGrid = el('div', 'hbo-series-grid');
+  seriesGrid.hidden = true;
+  const catalogEl = $('#catalog');
+  if (grid) grid.before(seriesGrid);
+  function buildSeriesGrid() {
+    const on = body.classList.contains('hbo-view-series') && !body.classList.contains('hbo-searching') && !body.classList.contains('auth-locked');
+    body.classList.toggle('hbo-series-grid-on', on);
+    seriesGrid.hidden = !on;
+    if (!on) return;
+    const genreSel = document.querySelector('#filters .chip.selected')?.dataset.genre || 'Todas';
+    const groups = new Map();
+    catalog().filter(m => m.seriesName && (genreSel === 'Todas' || m.genre === genreSel)).forEach(m => {
+      if (!groups.has(m.seriesName)) groups.set(m.seriesName, []);
+      groups.get(m.seriesName).push(m);
+    });
+    let list = [...groups.values()];
+    const az = $('#sort')?.value === 'az';
+    const nameOf = g => seriesTitle(g);
+    if (az) list.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es'));
+    else list.sort((a, b) => Math.max(...b.map(m => m.added || 0)) - Math.max(...a.map(m => m.added || 0)));
+    const sig = list.map(g => g[0].seriesName + g.length).join('|') + '|' + genreSel + az;
+    if (seriesGrid.dataset.sig === sig) return;
+    seriesGrid.dataset.sig = sig;
+    seriesGrid.replaceChildren(...list.map(series => tile({ series }, true)));
+  }
+  if (grid) new MutationObserver(() => requestAnimationFrame(buildSeriesGrid)).observe(grid, { childList: true });
+  new MutationObserver(() => requestAnimationFrame(buildSeriesGrid)).observe(body, { attributes: true, attributeFilter: ['class'] });
+  $('#sort')?.addEventListener('change', () => requestAnimationFrame(buildSeriesGrid));
+  buildSeriesGrid();
+
+  /* Al abrir una pantalla o diálogo, el fondo no debe desplazarse */
+  const lockRoot = document.documentElement;
+  const syncLock = () => lockRoot.classList.toggle('hbo-lock', Boolean(document.querySelector('dialog[open]')));
+  new MutationObserver(syncLock).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+  syncLock();
 
   /* Géneros: solo los que existen en la sección actual */
   function syncGenres() {
