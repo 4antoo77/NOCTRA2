@@ -10,8 +10,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY nubedrive/nd ./nd
 COPY drive/index.html ./static/index.html
 ENV NUBEDRIVE_DATA=/data PORT=8080 PYTHONUNBUFFERED=1
+RUN useradd -m app && mkdir -p /data && chown app /data
 VOLUME /data
 EXPOSE 8080
-RUN useradd -m app && mkdir -p /data && chown app /data
 USER app
 CMD ["python", "-m", "nd"]

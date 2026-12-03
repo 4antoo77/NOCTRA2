@@ -1,10 +1,19 @@
-# Ejecutar desde la raíz del repo:  docker compose -f nubedrive/docker-compose.yml --env-file nubedrive/.env up -d --build
+# Desde esta carpeta:  docker compose up -d --build     (lee .env automáticamente)
 services:
   nubedrive:
     build: { context: .., dockerfile: nubedrive/Dockerfile }
     restart: unless-stopped
     env_file: .env
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]      # solo local; el acceso externo va por el túnel con HTTPS
     volumes: ["nubedrive-data:/data"]
+
+  # Túnel de Cloudflare (HTTPS sin abrir puertos). Se activa si .env tiene COMPOSE_PROFILES=tunnel y TUNNEL_TOKEN.
+  tunnel:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
 volumes:
   nubedrive-data:
