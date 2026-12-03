@@ -272,9 +272,6 @@
     ];
     push(rail('Mi lista', saved));
 
-    const recent = [...movies].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, 20).map(movie => ({ movie }));
-    push(rail('Agregadas recientemente', recent, { wide: true }));
-
     const seriesEntries = [...seriesMap.values()].map(series => ({ series }));
     push(rail('Series', seriesEntries));
 
@@ -323,8 +320,48 @@
   window.antooHboRefresh = () => { lastSig = ''; scheduleRails(); };
   scheduleRails();
 
-  /* ───────── Detalle: usa el fondo panorámico si existe ───────── */
+  /* ───────── Páginas de título y de serie (pantalla completa) ───────── */
+  const fmtDuration = v => {
+    const n = Math.round(Number(v));
+    if (!(n > 0)) return '';
+    return n >= 60 ? Math.floor(n / 60) + ' h ' + (n % 60 ? (n % 60) + ' min' : '').trim() : n + ' min';
+  };
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const CLOSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+  const BACK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function chips(parts) {
+    const wrap = el('div', 'hbo-chips');
+    parts.filter(Boolean).forEach(p => wrap.append(el('span', 'hbo-chip' + (p.cls ? ' ' + p.cls : ''), esc(p.text || p))));
+    return wrap;
+  }
+  function facts(rows) {
+    const dl = el('dl', 'hbo-facts');
+    rows.filter(r => r[1]).forEach(([k, v]) => { dl.append(el('dt', null, esc(k)), el('dd', null, esc(v))); });
+    return dl;
+  }
+  function pageHero(src, copyNodes) {
+    const hero = el('div', 'hbo-page-hero');
+    if (src) {
+      const img = el('img', 'hbo-page-backdrop');
+      img.alt = ''; img.src = src;
+      img.addEventListener('error', () => img.remove());
+      hero.append(img);
+    }
+    const copy = el('div', 'hbo-page-copy');
+    copy.append(...copyNodes);
+    hero.append(copy);
+    return hero;
+  }
+  function pageClose(dlg, original) {
+    const btn = el('button', 'hbo-page-close', BACK_ICON + '<span>Volver</span>');
+    btn.type = 'button';
+    btn.setAttribute('aria-label', 'Cerrar y volver');
+    btn.addEventListener('click', () => { if (original) original.click(); else dlg.close(); });
+    return btn;
+  }
+
   const detail = $('#detail-content');
+  const detailDlg = $('#details');
   if (detail) {
     new MutationObserver(() => {
       let m = null;
@@ -332,23 +369,114 @@
       const art = detail.querySelector('.detail-art');
       if (!art || !m || art.dataset.hbo) return;
       art.dataset.hbo = '1';
-      const wide = safeImg(m.backdrop, 'w1280');
-      const img = art.querySelector('img');
-      if (wide) {
-        if (img) img.src = wide; else art.insertAdjacentHTML('afterbegin', '<img alt="" src="' + esc(wide) + '">');
-      }
-      const close = art.querySelector('.close');
-      if (close) close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
-      const play = detail.querySelector('#play-movie');
-      if (play && !play.querySelector('svg')) play.innerHTML = ICON.play + '<span>Reproducir</span>';
-      const save = detail.querySelector('#save-movie');
+
+      const title = detail.querySelector(':scope > h2');
+      const desc = detail.querySelector(':scope > .detail-desc');
+      const row = detail.querySelector(':scope > .button-row');
+      const notice = detail.querySelector(':scope > .notice');
+      const recs = detail.querySelector(':scope > .detail-recommendations');
+      const bottom = detail.querySelector(':scope > .detail-bottom');
+      const closeOrig = art.querySelector('.close');
+
+      const wide = safeImg(m.backdrop, 'w1280') || safeImg(m.poster, 'w780');
+      const play = row?.querySelector('#play-movie');
+      if (play) play.innerHTML = ICON.play + '<span>Reproducir</span>';
+      const save = row?.querySelector('#save-movie');
       if (save) {
         const paint = () => { save.classList.add('hbo-round'); save.innerHTML = (m.saved ? ICON.check : ICON.plus) + '<span class="hbo-sr">Mi lista</span>'; };
         paint();
         save.addEventListener('click', () => setTimeout(() => { paint(); scheduleRails(); syncHeroSave(); }, 0));
       }
+      const rating = Number(m.rating) > 0 ? '★ ' + Number(m.rating).toFixed(1) : '';
+      const quality = Array.isArray(m.variants) && m.variants.length ? (m.variants.length + 1) + ' versiones' : '';
+      const copy = [];
+      if (title) copy.push(title);
+      copy.push(chips([m.year && String(m.year), rating && { text: rating, cls: 'is-rating' }, fmtDuration(m.duration), m.genre && m.genre !== 'Otros' ? m.genre : '', quality]));
+      if (desc) { desc.classList.add('hbo-clamp'); copy.push(desc); }
+      if (row) copy.push(row);
+      const hero = pageHero(wide, copy);
+      const page = el('div', 'hbo-page');
+      const body = el('div', 'hbo-page-body');
+      const about = el('section', 'hbo-about');
+      about.append(el('h3', null, 'Acerca de'));
+      const full = el('p', 'hbo-about-text', esc(m.description || 'Sin sinopsis disponible por ahora.'));
+      about.append(full, facts([
+        ['Género', m.genre], ['Año', m.year && String(m.year)], ['Duración', fmtDuration(m.duration)],
+        ['Calificación', Number(m.rating) > 0 ? Number(m.rating).toFixed(1) + ' / 10' : ''],
+        ['Origen', m.local ? 'Archivo local' : 'Google Drive'], ['Versiones', quality]
+      ]));
+      body.append(about);
+      if (recs) {
+        let h = recs.querySelector('h3');
+        if (h) h.textContent = 'Más títulos como este';
+        body.append(recs);
+      }
+      if (notice) body.append(notice);
+      if (bottom) body.append(bottom);
+      page.append(hero, body, pageClose(detailDlg, closeOrig));
+      closeOrig?.remove();
+      art.remove();
+      detail.replaceChildren(page);
     }).observe(detail, { childList: true });
   }
+
+  /* Pantalla de episodios de una serie */
+  function seriesItemsFor(name) {
+    return catalog().filter(m => m.seriesName && ((m.seriesTitle || m.seriesName) === name || m.seriesName === name));
+  }
+  function transformEpisodes(dlg) {
+    const head = dlg.querySelector(':scope > .noctra-series-dialog-head');
+    if (!head || dlg.dataset.hboBuilt === '1' && dlg.querySelector('.hbo-page')) return;
+    const name = head.querySelector('h2')?.textContent?.trim() || '';
+    const items = seriesItemsFor(name);
+    const featured = items.find(m => m.backdrop) || items.find(m => m.poster) || {};
+    const src = safeImg(featured.backdrop, 'w1280') || safeImg(featured.poster, 'w780');
+    const overview = dlg.querySelector(':scope > .noctra-series-overview');
+    const metaP = overview?.querySelector('.noctra-series-meta');
+    const descP = overview ? [...overview.querySelectorAll('p')].find(p => !p.classList.contains('noctra-series-meta')) : null;
+    const tabs = dlg.querySelector(':scope > .noctra-season-tabs');
+    const list = dlg.querySelector(':scope > .episode-list');
+    const closeOrig = head.querySelector('.close');
+    const h2 = head.querySelector('h2');
+    const seasons = tabs ? tabs.children.length : 0;
+    const play = el('button', 'primary hbo-series-play', ICON.play + '<span>Reproducir</span>');
+    play.type = 'button';
+    play.addEventListener('click', () => {
+      const entries = [...dlg.querySelectorAll('.noctra-episode-play')];
+      const started = entries.find(b => b.querySelector('.noctra-episode-progress > span'));
+      (started || entries[0])?.click();
+    });
+    const rating = Number(featured.rating) > 0 ? '★ ' + Number(featured.rating).toFixed(1) : '';
+    const copy = [h2, chips([featured.year && String(featured.year), rating && { text: rating, cls: 'is-rating' }, seasons ? seasons + (seasons === 1 ? ' temporada' : ' temporadas') : '', items.length ? items.length + ' episodios' : '', featured.genre && featured.genre !== 'Otros' ? featured.genre : ''])];
+    if (descP) { descP.classList.add('hbo-clamp'); copy.push(descP); }
+    copy.push(el('div', 'button-row')); copy[copy.length - 1].append(play);
+    const hero = pageHero(src, copy);
+    const page = el('div', 'hbo-page hbo-page--series');
+    const body = el('div', 'hbo-page-body');
+    const bar = el('div', 'hbo-episodes-bar');
+    bar.append(el('h3', null, 'Episodios'));
+    if (tabs) bar.append(tabs);
+    body.append(bar);
+    if (list) body.append(list);
+    page.append(hero, body, pageClose(dlg, closeOrig));
+    dlg.replaceChildren(page);
+    dlg.dataset.hboBuilt = '1';
+    // El resto de nodos originales (eyebrow, encabezados duplicados) ya no se usan.
+  }
+  function watchEpisodes() {
+    const dlg = document.getElementById('episodes-dialog');
+    if (!dlg) return false;
+    dlg.classList.add('hbo-fullpage');
+    new MutationObserver(() => {
+      if (dlg.querySelector(':scope > .noctra-series-dialog-head')) { try { transformEpisodes(dlg); } catch (e) { console.warn('ANTOO PELIS episodios:', e); } }
+    }).observe(dlg, { childList: true });
+    return true;
+  }
+  if (!watchEpisodes()) {
+    const wait = new MutationObserver(() => { if (watchEpisodes()) wait.disconnect(); });
+    wait.observe(body, { childList: true });
+  }
+  detailDlg?.classList.add('hbo-fullpage');
 
   // Cierra el menú del buscador al pulsar fuera en móvil.
   document.addEventListener('pointerdown', e => {

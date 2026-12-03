@@ -676,3 +676,117 @@ html body.abyss-noctra .admin-card, html body.abyss-noctra .admin-panel { backgr
 html body.abyss-noctra .admin-nav button, html body.abyss-noctra .admin-nav a { border-radius: 999px; }
 html body.abyss-noctra dialog .secondary, html body.abyss-noctra dialog .primary { min-height: 42px; }
 html body.abyss-noctra .drive-panel { background: var(--hb-surface); border: 0; border-radius: 12px; }
+
+/* ─────────── Páginas de título y de serie (pantalla completa) ─────────── */
+html body.abyss-noctra dialog.hbo-fullpage#details,
+html body.abyss-noctra dialog.hbo-fullpage#episodes-dialog {
+  position: fixed; inset: 0; margin: 0; width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important;
+  border-radius: 0; padding: 0 !important; background: #000; overflow: hidden auto; box-shadow: none; overscroll-behavior: contain;
+}
+html body.abyss-noctra dialog#episodes-dialog.noctra-seasons-dialog.hbo-fullpage {
+  width: 100% !important; max-width: none !important; height: 100% !important; max-height: none !important; padding: 0 !important; border: 0; border-radius: 0;
+  background: #000; box-shadow: none; overflow: hidden auto;
+}
+html body.abyss-noctra dialog#episodes-dialog.noctra-seasons-dialog.hbo-fullpage[open] { display: block; }
+html body.abyss-noctra dialog.hbo-fullpage[open] { animation: hbo-page-in .32s ease both; }
+@keyframes hbo-page-in { from { opacity: 0; } to { opacity: 1; } }
+html body.abyss-noctra dialog.hbo-fullpage::backdrop { background: #000; backdrop-filter: none; }
+html body.abyss-noctra dialog.hbo-fullpage #detail-content { padding: 0; }
+.hbo-page { position: relative; min-height: 100%; background: #000; }
+.hbo-page-hero {
+  position: relative; display: flex; align-items: flex-end; min-height: min(72vh, 680px); padding: calc(var(--hb-header-h) + 60px) var(--hb-pad) 44px; overflow: hidden; isolation: isolate;
+}
+.hbo-page-backdrop { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: center 20%; animation: hbo-hero-in .7s ease both; }
+.hbo-page-hero::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, .88) 0%, rgba(0, 0, 0, .55) 34%, rgba(0, 0, 0, 0) 66%),
+    linear-gradient(0deg, #000 0%, rgba(0, 0, 0, .75) 14%, rgba(0, 0, 0, 0) 52%),
+    linear-gradient(180deg, rgba(0, 0, 0, .65) 0%, rgba(0, 0, 0, 0) 22%);
+}
+.hbo-page-hero:not(:has(.hbo-page-backdrop)) { background: radial-gradient(900px 500px at 75% 0%, rgba(107, 91, 255, .35), transparent 65%), #0b0b10; }
+.hbo-page-copy { max-width: 640px; display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
+.hbo-page-copy h2 { margin: 0 0 14px; font: 800 clamp(34px, 5.2vw, 72px)/1.02 var(--hb-font); letter-spacing: -.035em; color: #fff; text-shadow: 0 2px 24px rgba(0, 0, 0, .55); text-wrap: balance; }
+.hbo-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 16px; }
+.hbo-chip { font: 600 14px/1 var(--hb-font); color: rgba(255, 255, 255, .92); }
+.hbo-chip + .hbo-chip::before { content: "·"; margin-right: 10px; color: rgba(255, 255, 255, .5); }
+.hbo-chip.is-rating { color: #ffd76a; }
+.hbo-page-copy .detail-desc, .hbo-page-copy .noctra-series-meta + p, .hbo-clamp {
+  margin: 0 0 24px !important; max-width: 560px; color: rgba(255, 255, 255, .9) !important; font: 400 clamp(15px, 1.2vw, 18px)/1.55 var(--hb-font) !important;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; text-shadow: 0 1px 12px rgba(0, 0, 0, .6);
+}
+.hbo-page-copy .button-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; }
+.hbo-page-copy .primary { min-height: 54px; padding: 0 34px 0 28px; font-size: 17px; }
+.hbo-page-copy .hbo-round { width: 54px; min-width: 54px; height: 54px; min-height: 54px; }
+
+html body.abyss-noctra .hbo-page-close {
+  position: fixed; z-index: 20; top: 18px; left: var(--hb-pad); display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 18px 0 12px;
+  border: 0; border-radius: 999px; background: rgba(0, 0, 0, .55); color: #fff; font: 600 14px var(--hb-font); cursor: pointer;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); transition: background .15s ease, color .15s ease;
+}
+html body.abyss-noctra .hbo-page-close:hover { background: #fff; color: #000; }
+.hbo-page-close svg { width: 20px; height: 20px; }
+
+.hbo-page-body { position: relative; padding: 8px var(--hb-pad) 90px; display: grid; gap: 40px; }
+.hbo-about { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px 56px; align-items: start; }
+.hbo-about h3, .hbo-episodes-bar h3, .hbo-page-body #detail-recommendations h3 { margin: 0; font: 700 clamp(19px, 1.7vw, 24px)/1.2 var(--hb-font); color: #fff; }
+.hbo-about h3 { grid-column: 1 / -1; }
+.hbo-about-text { margin: 0; max-width: 62ch; color: #d9d9e0; font: 400 16px/1.7 var(--hb-font); }
+.hbo-facts { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; margin: 0; font: 400 14px/1.4 var(--hb-font); }
+.hbo-facts dt { color: var(--hb-muted); }
+.hbo-facts dd { margin: 0; color: #fff; font-weight: 600; }
+.hbo-page-body #detail-recommendations { margin: 0; padding: 0; border: 0; background: none; }
+.hbo-page-body #detail-recommendations h3 { margin-bottom: 14px; }
+.hbo-page-body .notice { margin: 0; color: var(--hb-muted); background: none; border: 0; padding: 0; font-size: 13px; }
+.hbo-page-body .detail-bottom { display: flex; gap: 18px; padding-top: 16px; margin: 0; border-top: 1px solid var(--hb-line); }
+html body.abyss-noctra dialog.hbo-fullpage .player-rec-item { flex-basis: clamp(140px, 13vw, 190px); }
+
+/* Episodios */
+.hbo-episodes-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--hb-line); }
+#episodes-dialog .hbo-page--series .noctra-season-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; }
+#episodes-dialog .hbo-page--series .noctra-season-tabs button { min-height: 40px; padding: 0 20px; font: 600 14px var(--hb-font); cursor: pointer; transition: background .15s ease; }
+#episodes-dialog .hbo-page--series .noctra-season-tabs button:hover { background: rgba(255, 255, 255, .22); }
+#episodes-dialog .hbo-page--series .noctra-season-tabs button.is-current, #episodes-dialog .hbo-page--series .noctra-season-tabs button[aria-selected="true"] { background: #fff !important; color: #000 !important; }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .episode-list { display: grid; gap: 6px; margin: 0; padding: 0; background: none; border: 0; max-height: none; overflow: visible; }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-entry { position: relative; display: block; margin: 0; padding: 0; background: none; border: 0; }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play {
+  display: grid; grid-template-columns: clamp(150px, 18vw, 260px) minmax(0, 1fr); gap: clamp(14px, 2vw, 26px); align-items: center; width: 100%; padding: 12px; text-align: left;
+  border: 0 !important; border-radius: 12px; background: transparent; color: #fff; cursor: pointer; font: inherit; transition: background .15s ease;
+}
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play:hover,
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play:focus-visible { background: rgba(255, 255, 255, .09); }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-still,
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play-icon {
+  position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; height: auto; margin: 0; object-fit: cover; border-radius: 8px;
+  background: linear-gradient(135deg, #2a2860, #12121c); color: #fff; font-size: 28px; box-shadow: 0 4px 16px rgba(0, 0, 0, .5);
+}
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-number { order: 0; color: var(--hb-muted); font: 700 12px/1 var(--hb-font); letter-spacing: .12em; text-transform: uppercase; }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-text strong { order: 1; font: 700 clamp(16px, 1.4vw, 19px)/1.25 var(--hb-font); color: #fff; }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-text p { order: 2; margin: 0; color: #c8c8d2; font: 400 14px/1.55 var(--hb-font); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-filename { order: 2; color: var(--hb-muted); font: 400 13px var(--hb-font); }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-progress { order: 3; width: min(260px, 100%); height: 4px; margin: 4px 0 0; border-radius: 4px; background: rgba(255, 255, 255, .22); }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-watch { display: none; }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-edit { position: absolute; top: 14px; right: 14px; min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .14); color: #fff; font: 600 12px var(--hb-font); cursor: pointer; }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-edit:hover { background: #fff; color: #000; }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-linked, html body.abyss-noctra #episodes-dialog .hbo-page--series .antoo-episode-linked { background: rgba(255, 255, 255, .12); }
+
+@media (max-width: 900px) {
+  .hbo-about { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .hbo-page-hero { min-height: 62vh; padding: calc(var(--hb-header-h) + 40px) 16px 28px; }
+  .hbo-page-copy { max-width: none; width: 100%; }
+  .hbo-page-copy h2 { font-size: clamp(30px, 9vw, 40px); }
+  .hbo-page-copy .primary { flex: 1 1 auto; min-height: 50px; }
+  .hbo-page-copy .hbo-round { width: 50px; min-width: 50px; height: 50px; min-height: 50px; }
+  .hbo-page-hero::before { background: linear-gradient(0deg, #000 0%, rgba(0, 0, 0, .85) 26%, rgba(0, 0, 0, .1) 66%), linear-gradient(180deg, rgba(0, 0, 0, .7) 0%, rgba(0, 0, 0, 0) 24%); }
+  .hbo-page-backdrop { object-position: center top; }
+  .hbo-page-body { padding: 4px 16px 60px; gap: 30px; }
+  html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play { grid-template-columns: 118px minmax(0, 1fr); gap: 12px; padding: 10px 4px; }
+  html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-text p { -webkit-line-clamp: 2; font-size: 13px; }
+  html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-edit { top: auto; bottom: 10px; right: 4px; }
+  html body.abyss-noctra .hbo-page-close { top: 12px; left: 12px; }
+  html body.abyss-noctra dialog.hbo-fullpage#details,
+  html body.abyss-noctra dialog.hbo-fullpage#episodes-dialog { border-radius: 0; }
+}
