@@ -1001,3 +1001,32 @@ html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play {
   html body.abyss-noctra #catalog .section-heading .tools { flex-wrap: wrap; }
   html body.abyss-noctra #catalog .section-heading .tools #sort { flex: 1 1 150px; min-width: 150px; }
 }
+
+/* ═══════════ Episodios: rueda libre y miniaturas grandes ═══════════ */
+/* El CSS anterior encerraba la lista en su propio scroll (overscroll contain) y
+   la rueda sobre un episodio no llegaba a la página. Ahora la lista no tiene
+   scroll propio: desplaza siempre la pantalla completa. */
+html body.abyss-noctra #episodes-dialog .hbo-page--series .episode-list,
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-catalog {
+  overflow: visible !important; overflow-y: visible !important; max-height: none !important; height: auto !important; min-height: 0 !important;
+  overscroll-behavior: auto !important; scrollbar-gutter: auto !important; padding: 0 !important; flex: none !important;
+}
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-entry,
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play,
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-text { overscroll-behavior: auto !important; max-height: none !important; overflow: visible; }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-entry { min-height: 0 !important; padding: 0 !important; }
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-text p { overflow: hidden; }
+/* Miniatura: ocupa toda su columna, sin los límites de tamaño anteriores */
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-still,
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play-icon {
+  width: 100% !important; max-width: none !important; height: auto !important; min-width: 0; aspect-ratio: 16 / 9; flex: none;
+}
+html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play { min-height: 0 !important; }
+/* Móvil: la imagen del episodio va arriba, a todo el ancho */
+@media (max-width: 560px) {
+  html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play { grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
+  html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-text p { -webkit-line-clamp: 3; }
+}
+@media (min-width: 561px) and (max-width: 900px) {
+  html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-play { grid-template-columns: minmax(220px, 40%) minmax(0, 1fr); }
+}
