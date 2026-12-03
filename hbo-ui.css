@@ -1,0 +1,678 @@
+/* ANTOO PELIS · capa visual "streaming premium".
+ * Se carga la última y sustituye el aspecto anterior (cabecera flotante,
+ * hero con carrusel vertical, rejilla) por: cabecera transparente, hero a
+ * pantalla completa, filas horizontales por género y fichas con vista previa.
+ * Funciona en PC, tableta, móvil y TV. Todo lo lógico sigue en los .js
+ * originales. */
+
+:root {
+  --hb-bg: #000;
+  --hb-bg-2: #0b0b0e;
+  --hb-surface: #141418;
+  --hb-surface-2: #1d1d23;
+  --hb-surface-3: #2a2a32;
+  --hb-line: rgba(255, 255, 255, .12);
+  --hb-text: #fff;
+  --hb-muted: #a9a9b3;
+  --hb-accent: #6b5bff;
+  --hb-accent-2: #00b2ff;
+  --hb-pad: clamp(16px, 4.2vw, 64px);
+  --hb-header-h: 68px;
+  --hb-radius: 8px;
+  --hb-font: "Helvetica Neue", "Segoe UI", Inter, system-ui, -apple-system, Roboto, Arial, sans-serif;
+}
+
+html body.abyss-noctra,
+html body {
+  background: var(--hb-bg);
+  color: var(--hb-text);
+  font-family: var(--hb-font);
+  -webkit-font-smoothing: antialiased;
+}
+html body.abyss-noctra #noctra-app { background: var(--hb-bg); }
+html body.abyss-noctra main { max-width: none; width: 100%; margin: 0; padding: 0; }
+html body.abyss-noctra footer { display: none; }
+.hbo-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+html, html body.abyss-noctra { scroll-padding-top: 0; }
+html body.abyss-noctra *::selection { background: var(--hb-accent); color: #fff; }
+html body.abyss-noctra { scrollbar-color: #3a3a44 #000; }
+html body.abyss-noctra ::-webkit-scrollbar { width: 10px; height: 10px; }
+html body.abyss-noctra ::-webkit-scrollbar-thumb { background: #33333c; border-radius: 10px; border: 2px solid #000; }
+
+/* ─────────── Botones base ─────────── */
+html body.abyss-noctra .primary,
+html body.abyss-noctra button.primary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  min-height: 46px; padding: 0 26px; border: 0; border-radius: 999px;
+  background: #fff; color: #000; font: 700 16px/1 var(--hb-font); letter-spacing: 0;
+  box-shadow: none; cursor: pointer; transition: transform .15s ease, background .15s ease;
+}
+html body.abyss-noctra .primary:hover { background: #e6e6ee; transform: scale(1.03); }
+html body.abyss-noctra .primary:active { transform: scale(.98); }
+html body.abyss-noctra .primary svg, html body.abyss-noctra .secondary svg { width: 22px; height: 22px; flex: none; }
+html body.abyss-noctra .secondary,
+html body.abyss-noctra button.secondary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 46px; padding: 0 22px; border: 0; border-radius: 999px;
+  background: rgba(255, 255, 255, .16); color: #fff; font: 600 15px/1 var(--hb-font);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  cursor: pointer; transition: background .15s ease, transform .15s ease;
+}
+html body.abyss-noctra .secondary:hover { background: rgba(255, 255, 255, .28); }
+html body.abyss-noctra .hbo-round {
+  width: 46px; min-width: 46px; height: 46px; min-height: 46px; padding: 0; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .55); background: rgba(0, 0, 0, .35);
+}
+html body.abyss-noctra .hbo-round:hover { border-color: #fff; background: rgba(255, 255, 255, .22); transform: scale(1.06); }
+html body.abyss-noctra .hbo-round.is-on { border-color: #fff; background: #fff; color: #000; }
+html body.abyss-noctra .text-button { color: var(--hb-muted); background: none; border: 0; font: 600 14px var(--hb-font); cursor: pointer; }
+html body.abyss-noctra .text-button:hover { color: #fff; }
+html body.abyss-noctra button:focus-visible,
+html body.abyss-noctra a:focus-visible,
+html body.abyss-noctra input:focus-visible,
+html body.abyss-noctra select:focus-visible {
+  outline: 3px solid #fff; outline-offset: 3px; border-radius: inherit;
+}
+
+/* ─────────── Cabecera ─────────── */
+html body.abyss-noctra #noctra-app > header,
+html body.abyss-noctra #noctra-app > header.noctra-header-hidden {
+  position: fixed; top: 0; left: 0; right: 0; bottom: auto; width: 100%; max-width: none;
+  height: var(--hb-header-h); margin: 0; padding: 0 var(--hb-pad);
+  display: flex; align-items: center; gap: clamp(18px, 3vw, 40px);
+  border: 0; border-radius: 0; box-shadow: none; transform: none; opacity: 1;
+  background: linear-gradient(180deg, rgba(0, 0, 0, .88) 0%, rgba(0, 0, 0, .55) 55%, rgba(0, 0, 0, 0) 100%);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  transition: background .25s ease; z-index: 60;
+}
+html body.abyss-noctra #noctra-app > header,
+html body.abyss-noctra #noctra-app > header.noctra-header-hidden { transform: none !important; opacity: 1 !important; visibility: visible !important; }
+html body.abyss-noctra.hbo-scrolled #noctra-app > header,
+html body.abyss-noctra.library-mode #noctra-app > header {
+  background: rgba(0, 0, 0, .94);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 1px 0 var(--hb-line);
+}
+html body.abyss-noctra #noctra-app > header .brand {
+  flex: none; padding: 0; margin: 0; background: none; border: 0;
+  font: 800 clamp(20px, 2.1vw, 26px)/1 var(--hb-font); letter-spacing: -.02em; text-transform: uppercase;
+  color: #fff; text-decoration: none;
+  background-image: linear-gradient(95deg, #fff 30%, #b9b0ff 100%);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+}
+html body.abyss-noctra #noctra-app > header nav {
+  display: flex; align-items: center; gap: clamp(14px, 2vw, 28px);
+  height: 100%; margin: 0; padding: 0; background: none; border: 0; box-shadow: none; flex: 1 1 auto; min-width: 0;
+}
+html body.abyss-noctra #noctra-app > header nav .nav {
+  position: relative; height: 100%; padding: 0 2px; border: 0; border-radius: 0; background: none; box-shadow: none;
+  color: rgba(255, 255, 255, .72); font: 600 15px/1 var(--hb-font); letter-spacing: 0; text-transform: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px; transition: color .15s ease;
+}
+html body.abyss-noctra #noctra-app > header nav .nav:hover { color: #fff; background: none; }
+html body.abyss-noctra #noctra-app > header nav .nav.active { color: #fff; background: none; }
+html body.abyss-noctra #noctra-app > header nav .nav::after,
+html body.abyss-noctra #noctra-app > header nav .nav.active::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 14px; height: 3px; border-radius: 3px;
+  background: #fff; transform: scaleX(0); transform-origin: left; transition: transform .2s ease; opacity: 1;
+}
+html body.abyss-noctra #noctra-app > header nav .nav.active::after { transform: scaleX(1); }
+html body.abyss-noctra #noctra-app > header nav .nav span {
+  font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, .16); color: #fff;
+}
+/* Buscador compacto que se expande */
+html body.abyss-noctra #noctra-app > header .noctra-global-search {
+  position: relative; display: flex; align-items: center; flex: 0 0 auto; margin-left: auto; min-width: 0; max-width: none; gap: 0;
+  width: 44px; height: 44px; padding: 0; border: 0; border-radius: 999px; background: transparent; box-shadow: none;
+  overflow: hidden; cursor: pointer; transition: width .28s ease, background .2s ease;
+}
+html body.abyss-noctra #noctra-app > header .noctra-global-search:hover { background: rgba(255, 255, 255, .12); }
+html body.abyss-noctra #noctra-app > header .noctra-global-search:focus-within,
+html body.abyss-noctra #noctra-app > header .noctra-global-search:has(input:not(:placeholder-shown)) {
+  width: min(340px, 40vw); background: rgba(255, 255, 255, .14); cursor: text; border: 0; box-shadow: none;
+}
+html body.abyss-noctra #noctra-app > header .noctra-search-icon {
+  flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: #fff; font-size: 0;
+}
+html body.abyss-noctra #noctra-app > header .noctra-search-icon svg { width: 22px; height: 22px; }
+html body.abyss-noctra #noctra-app > header .noctra-global-search input {
+  flex: 1; min-width: 0; height: 100%; padding: 0 16px 0 0; border: 0; outline: 0; background: transparent; box-shadow: none;
+  color: #fff; font: 500 15px var(--hb-font);
+}
+html body.abyss-noctra #noctra-app > header .noctra-global-search input::placeholder { color: rgba(255, 255, 255, .55); }
+html body.abyss-noctra #noctra-app > header .noctra-global-search input:focus-visible { outline: 0; }
+html body.abyss-noctra #noctra-app > header .header-right {
+  display: flex; align-items: center; gap: 10px; margin: 0; padding: 0; background: none; border: 0; flex: none;
+}
+html body.abyss-noctra #noctra-app > header .noctra-userbar {
+  display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; background: none; border: 0; box-shadow: none; position: static;
+}
+html body.abyss-noctra #noctra-app > header .noctra-userbar button {
+  min-height: 34px; padding: 0 14px; border-radius: 999px; border: 0; background: rgba(255, 255, 255, .1);
+  color: #fff; font: 600 13px var(--hb-font); cursor: pointer; transition: background .15s ease;
+}
+html body.abyss-noctra #noctra-app > header .noctra-userbar button:hover { background: rgba(255, 255, 255, .22); }
+html body.abyss-noctra #noctra-app > header .noctra-userbar .antoo-profile-trigger {
+  width: 38px; height: 38px; min-height: 38px; padding: 0; font-size: 0; border-radius: 50%;
+  background: none; display: grid; place-items: center; overflow: hidden;
+}
+html body.abyss-noctra #noctra-app > header .noctra-userbar .antoo-profile-trigger:hover { background: none; box-shadow: 0 0 0 3px #fff; }
+html body.abyss-noctra #noctra-app > header .header-right .avatar {
+  width: 38px; height: 38px; border-radius: 50%; border: 0; margin: 0;
+  background: linear-gradient(135deg, var(--hb-accent), var(--hb-accent-2)); color: #fff; font: 700 16px var(--hb-font);
+}
+
+/* ─────────── Hero ─────────── */
+html body.abyss-noctra #hero,
+html body.abyss-noctra .hero,
+html body.abyss-noctra #hero.hero,
+html body.abyss-noctra #hero.is-abyss-feature {
+  position: relative; display: flex !important; flex-direction: row; flex-wrap: nowrap; align-items: flex-end; justify-content: flex-start;
+  width: 100%; max-width: none; min-height: min(86vh, 860px); height: min(86vh, 860px);
+  margin: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: #000; isolation: isolate;
+}
+html body.abyss-noctra .hero .hero-image,
+html body.abyss-noctra .hero.is-abyss-feature .hero-image { display: none; }
+html body.abyss-noctra .hero .abyss-hero-backdrop {
+  position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; max-width: none; margin: 0;
+  object-fit: cover; object-position: center 22%; opacity: 1; filter: none; transform: none; border: 0; border-radius: 0;
+  animation: hbo-hero-in .9s ease both;
+}
+html body.abyss-noctra .hero .abyss-hero-backdrop.noctra-poster-fallback { object-position: center 18%; filter: saturate(1.05); }
+@keyframes hbo-hero-in { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: scale(1); } }
+html body.abyss-noctra .hero::before { display: none; }
+html body.abyss-noctra .hero::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 1; filter: none; transform: none;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, .86) 0%, rgba(0, 0, 0, .55) 32%, rgba(0, 0, 0, 0) 62%),
+    linear-gradient(0deg, #000 0%, rgba(0, 0, 0, .78) 12%, rgba(0, 0, 0, 0) 46%),
+    linear-gradient(180deg, rgba(0, 0, 0, .7) 0%, rgba(0, 0, 0, 0) 20%);
+}
+html body.abyss-noctra .hero .hero-content,
+html body.abyss-noctra .hero.is-abyss-feature .hero-content {
+  position: relative; z-index: 2; width: min(620px, 92%); max-width: 620px; margin: 0; padding: 0 0 clamp(120px, 15vh, 150px) var(--hb-pad);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0; text-align: left; transform: none;
+}
+html body.abyss-noctra .hero .eyebrow { display: none; }
+html body.abyss-noctra .hero .overline {
+  order: 0; margin: 0 0 10px; padding: 0; font: 700 13px/1 var(--hb-font); letter-spacing: .14em; text-transform: uppercase;
+  color: rgba(255, 255, 255, .8);
+}
+html body.abyss-noctra .hero h1,
+html body.abyss-noctra .hero.is-abyss-feature h1 {
+  order: 1; margin: 0 0 14px; padding: 0; max-width: 100%; font: 800 clamp(34px, 5.2vw, 72px)/1.02 var(--hb-font); letter-spacing: -.035em;
+  color: #fff; text-shadow: 0 2px 24px rgba(0, 0, 0, .55); text-wrap: balance;
+  background: none; -webkit-text-fill-color: #fff; text-transform: none;
+}
+html body.abyss-noctra .hero h1::before,
+html body.abyss-noctra .hero h1::after { display: none; content: none; }
+html body.abyss-noctra .hero .hero-copy {
+  order: 2; margin: 0 0 24px; max-width: 520px; font: 400 clamp(14px, 1.15vw, 17px)/1.5 var(--hb-font); color: rgba(255, 255, 255, .88);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; text-shadow: 0 1px 12px rgba(0, 0, 0, .6);
+}
+html body.abyss-noctra .hero .hero-actions {
+  order: 3; display: flex; align-items: center; flex-wrap: nowrap; gap: 12px; margin: 0; padding: 0;
+}
+html body.abyss-noctra .hero .hero-actions > button { margin: 0; }
+html body.abyss-noctra .hero .hero-actions .primary { min-height: 52px; padding: 0 32px 0 26px; font-size: 17px; }
+html body.abyss-noctra .hero .hero-actions .hbo-round { width: 52px; min-width: 52px; height: 52px; min-height: 52px; }
+html body.abyss-noctra .hero .hero-actions #explore { display: none; }
+html body.abyss-noctra .hero .hero-actions [hidden] { display: none !important; }
+html body.abyss-noctra .hero .abyss-hero-carousel { display: none !important; }
+html body.abyss-noctra .hero .hero-note,
+html body.abyss-noctra .hero .hero-caption,
+html body.abyss-noctra .hero .hero-bottom { display: none; }
+
+/* En Películas, Series y Mi lista no hay hero: la rejilla empieza bajo la cabecera */
+html body.abyss-noctra.library-mode #hero,
+html body.abyss-noctra.library-mode .hero,
+html body.abyss-noctra.hbo-searching #hero,
+html body.abyss-noctra.hbo-searching .hero { display: none !important; }
+html body.abyss-noctra.library-mode .hbo-pager,
+html body.abyss-noctra.hbo-searching .hbo-pager { display: none; }
+html body.abyss-noctra.hbo-searching #catalog { padding-top: calc(var(--hb-header-h) + 26px); }
+
+/* Paginador del hero */
+.hbo-pager {
+  position: absolute; z-index: 3; left: var(--hb-pad); bottom: 78px;
+  display: flex; gap: 8px; align-items: center;
+}
+.hbo-pager[hidden] { display: none; }
+.hbo-pager button {
+  position: relative; width: 38px; height: 20px; padding: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: center;
+}
+.hbo-pager button i { display: block; width: 100%; height: 3px; border-radius: 3px; background: rgba(255, 255, 255, .35); overflow: hidden; position: relative; }
+.hbo-pager button i::after { content: ""; position: absolute; inset: 0; background: #fff; transform: scaleX(0); transform-origin: left; }
+.hbo-pager button.active i::after { transform: scaleX(1); }
+.hbo-pager.tick button.active i::after { animation: hbo-fill 6s linear both; }
+@keyframes hbo-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.hbo-pager button:hover i { background: rgba(255, 255, 255, .6); }
+
+/* ─────────── Filas (home) ─────────── */
+#hbo-rails { position: relative; z-index: 3; margin-top: -48px; padding-bottom: 60px; }
+#hbo-rails[hidden] { display: none; }
+body.hbo-rails-on #catalog { display: none !important; }
+.hbo-rail { margin: 0 0 clamp(22px, 3.2vw, 40px); }
+.hbo-rail h2 {
+  margin: 0 0 10px; padding: 0 var(--hb-pad); font: 700 clamp(17px, 1.5vw, 22px)/1.2 var(--hb-font); letter-spacing: -.01em; color: #fff;
+}
+.hbo-rail-wrap { position: relative; }
+.hbo-rail-track {
+  display: flex; gap: clamp(8px, .9vw, 14px); padding: 30px var(--hb-pad) 34px; margin: -30px 0 -34px;
+  overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scroll-padding-left: var(--hb-pad);
+  scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
+}
+.hbo-rail-track::-webkit-scrollbar { display: none; }
+.hbo-tile { position: relative; flex: 0 0 auto; width: clamp(128px, 12.4vw, 220px); scroll-snap-align: start; z-index: 1; }
+.hbo-tile--wide { width: clamp(220px, 21vw, 380px); }
+.hbo-tile-main {
+  display: block; width: 100%; padding: 0; border: 0; background: none; color: #fff; text-align: left; cursor: pointer; font: inherit;
+  border-radius: var(--hb-radius);
+}
+.hbo-art {
+  position: relative; display: block; width: 100%; aspect-ratio: 2 / 3; border-radius: var(--hb-radius); overflow: hidden;
+  background: var(--hb-surface-2); box-shadow: 0 2px 10px rgba(0, 0, 0, .5);
+  transition: transform .25s cubic-bezier(.2, .7, .2, 1), box-shadow .25s ease;
+}
+.hbo-tile--wide .hbo-art { aspect-ratio: 16 / 9; }
+.hbo-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
+.hbo-art-fallback {
+  position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center;
+  font: 700 15px/1.25 var(--hb-font); color: #fff; background: linear-gradient(145deg, #2c2a55, #12121c);
+}
+.hbo-tile-info { display: flex; flex-direction: column; gap: 3px; padding: 9px 2px 0; min-width: 0; }
+.hbo-tile-info strong { font: 600 13.5px/1.25 var(--hb-font); color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbo-tile-info small { font: 400 12px/1.2 var(--hb-font); color: var(--hb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Barra de progreso dentro de la ficha */
+.hbo-art .noctra-card-progress {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 0; background: rgba(255, 255, 255, .28); box-shadow: none; z-index: 3;
+}
+.hbo-art .noctra-card-progress > span { background: linear-gradient(90deg, var(--hb-accent-2), var(--hb-accent)); box-shadow: none; }
+/* Acciones al pasar el ratón / foco */
+.hbo-tile-actions {
+  position: absolute; z-index: 4; left: 8px; right: 8px; top: 8px; display: flex; justify-content: flex-end; gap: 6px;
+  opacity: 0; transform: translateY(-4px); transition: opacity .18s ease, transform .18s ease; pointer-events: none;
+}
+.hbo-mini {
+  width: 34px; height: 34px; padding: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  border: 2px solid rgba(255, 255, 255, .7); background: rgba(0, 0, 0, .6); color: #fff; backdrop-filter: blur(6px);
+  transition: transform .15s ease, background .15s ease;
+}
+.hbo-mini svg { width: 17px; height: 17px; }
+.hbo-mini--play { background: #fff; color: #000; border-color: #fff; }
+.hbo-mini:hover { transform: scale(1.12); }
+.hbo-mini--save.is-on { background: #fff; color: #000; border-color: #fff; }
+.hbo-tile:focus-within .hbo-tile-actions { opacity: 1; transform: none; pointer-events: auto; }
+.hbo-tile-main:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) {
+  .hbo-tile:hover { z-index: 6; }
+  .hbo-tile .hbo-tile-info { transition: transform .25s cubic-bezier(.2, .7, .2, 1); }
+  .hbo-tile:hover .hbo-tile-info { transform: translateY(14px); }
+  .hbo-tile--wide:hover .hbo-tile-info { transform: translateY(9px); }
+  .hbo-tile:hover .hbo-art { transform: scale(1.1); box-shadow: 0 18px 40px rgba(0, 0, 0, .75), 0 0 0 1px rgba(255, 255, 255, .22); }
+  .hbo-tile:hover .hbo-tile-actions { opacity: 1; transform: none; pointer-events: auto; }
+  .hbo-tile:hover .hbo-tile-actions { top: 10px; right: 10px; }
+}
+/* Flechas */
+.hbo-rail-arrow {
+  position: absolute; top: 0; bottom: 34px; z-index: 8; width: clamp(40px, 4vw, 64px); margin: 0; padding: 0; border: 0; cursor: pointer;
+  display: grid; place-items: center; color: #fff; opacity: 0; transition: opacity .2s ease; margin-top: 0;
+}
+.hbo-rail-arrow svg { width: 30px; height: 30px; filter: drop-shadow(0 2px 6px #000); }
+.hbo-rail-arrow--prev { left: 0; background: linear-gradient(90deg, rgba(0, 0, 0, .85), rgba(0, 0, 0, 0)); }
+.hbo-rail-arrow--next { right: 0; background: linear-gradient(270deg, rgba(0, 0, 0, .85), rgba(0, 0, 0, 0)); }
+.hbo-rail-wrap.at-start .hbo-rail-arrow--prev, .hbo-rail-wrap.at-end .hbo-rail-arrow--next { display: none; }
+@media (hover: hover) and (pointer: fine) { .hbo-rail-wrap:hover .hbo-rail-arrow { opacity: 1; } }
+@media (hover: none), (pointer: coarse) { .hbo-rail-arrow { display: none; } }
+
+/* ─────────── Catálogo (Películas, Series, Mi lista, búsqueda) ─────────── */
+html body.abyss-noctra #catalog,
+html body.abyss-noctra .catalog {
+  position: relative; max-width: none; margin: 0; padding: calc(var(--hb-header-h) + 26px) var(--hb-pad) 70px; background: transparent; border: 0;
+}
+html body.abyss-noctra:not(.hbo-rails-on):not(.library-mode):not(.hbo-searching) #catalog { padding-top: 40px; }
+html body.abyss-noctra .section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin: 0 0 16px; padding: 0; }
+html body.abyss-noctra .section-heading .eyebrow { display: none; }
+html body.abyss-noctra .section-heading h2 { margin: 0; font: 800 clamp(26px, 3.2vw, 40px)/1.1 var(--hb-font); letter-spacing: -.03em; color: #fff; }
+html body.abyss-noctra .section-heading .tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+html body.abyss-noctra #catalog .section-heading .tools #sort,
+html body.abyss-noctra select {
+  min-height: 40px; padding: 0 34px 0 16px; border: 0; border-radius: 999px; background-color: rgba(255, 255, 255, .12); color: #fff;
+  font: 600 14px var(--hb-font); cursor: pointer; appearance: none; -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; background-size: 16px;
+}
+html body.abyss-noctra #catalog .section-heading .tools #sort { width: auto; min-width: 170px; }
+html body.abyss-noctra select option { background: #1a1a20; color: #fff; }
+html body.abyss-noctra .filters {
+  display: flex; gap: 8px; margin: 0 0 22px; padding: 2px 0 6px; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; background: none; border: 0;
+}
+html body.abyss-noctra .filters::-webkit-scrollbar { display: none; }
+html body.abyss-noctra .chip,
+html body.abyss-noctra #catalog .media-tabs .chip {
+  flex: none; min-height: 38px; padding: 0 18px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .1); color: #fff;
+  font: 600 14px var(--hb-font); letter-spacing: 0; text-transform: none; cursor: pointer; box-shadow: none; transition: background .15s ease, color .15s ease;
+}
+html body.abyss-noctra .chip:hover { background: rgba(255, 255, 255, .22); }
+html body.abyss-noctra .chip.selected,
+html body.abyss-noctra #catalog .media-tabs .chip[aria-pressed="true"] { background: #fff; color: #000; }
+html body.abyss-noctra #catalog .media-tabs { margin-bottom: 12px; }
+
+html body.abyss-noctra .grid,
+html body.abyss-noctra #real-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(130px, 12.5vw, 200px), 1fr)); gap: clamp(14px, 1.6vw, 24px) clamp(8px, 1vw, 14px);
+  margin: 0; padding: 0;
+}
+html body.abyss-noctra .movie-card {
+  position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; color: #fff; text-align: left; cursor: pointer;
+  border-radius: var(--hb-radius); transform: none; box-shadow: none; font: inherit;
+}
+html body.abyss-noctra .movie-card .poster,
+html body.abyss-noctra .movie-card:nth-child(4n + 2) .poster {
+  position: relative; width: 100%; aspect-ratio: 2 / 3; height: auto; border-radius: var(--hb-radius); overflow: hidden; background: var(--hb-surface-2);
+  border: 0; box-shadow: 0 2px 10px rgba(0, 0, 0, .5); transition: transform .25s cubic-bezier(.2, .7, .2, 1), box-shadow .25s ease; margin: 0;
+}
+html body.abyss-noctra .movie-card .poster img { width: 100%; height: 100%; object-fit: cover; transform: none; filter: none; }
+html body.abyss-noctra .movie-card .poster::after { display: none; }
+html body.abyss-noctra .movie-card .poster-text { position: absolute; inset: auto 0 0 0; padding: 40px 12px 12px; font: 700 14px/1.25 var(--hb-font); background: linear-gradient(0deg, rgba(0, 0, 0, .85), transparent); }
+html body.abyss-noctra .movie-card .poster-text small { display: none; }
+html body.abyss-noctra .movie-card .card-tag {
+  position: absolute; top: 8px; left: 8px; padding: 4px 8px; border-radius: 4px; background: rgba(0, 0, 0, .72); color: #fff;
+  font: 700 10px/1 var(--hb-font); letter-spacing: .06em; border: 0;
+}
+html body.abyss-noctra .movie-card .card-info { display: flex; justify-content: space-between; gap: 8px; padding: 9px 2px 0; }
+html body.abyss-noctra .movie-card .card-info strong { font: 600 13.5px/1.25 var(--hb-font); color: #fff; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+html body.abyss-noctra .movie-card .card-info span { color: var(--hb-muted); font-size: 12px; }
+html body.abyss-noctra .movie-card > p { display: none; }
+html body.abyss-noctra .movie-card .noctra-card-progress { left: 0; right: 0; bottom: 0; height: 4px; border-radius: 0; background: rgba(255, 255, 255, .28); box-shadow: none; }
+html body.abyss-noctra .movie-card .noctra-card-progress > span { background: linear-gradient(90deg, var(--hb-accent-2), var(--hb-accent)); box-shadow: none; }
+@media (hover: hover) and (pointer: fine) {
+  html body.abyss-noctra .movie-card:hover { z-index: 5; }
+  html body.abyss-noctra .movie-card:hover .poster { transform: scale(1.06); box-shadow: 0 18px 40px rgba(0, 0, 0, .75), 0 0 0 1px rgba(255, 255, 255, .22); }
+  html body.abyss-noctra .movie-card:hover .poster img { transform: none; filter: none; }
+}
+html body.abyss-noctra .movie-card:focus-visible .poster { box-shadow: 0 0 0 3px #fff; }
+html body.abyss-noctra .empty { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 80px 20px; text-align: center; color: var(--hb-muted); border: 0; background: none; }
+html body.abyss-noctra .empty h3 { margin: 0; color: #fff; font: 700 22px var(--hb-font); }
+html body.abyss-noctra .empty-symbol { display: none; }
+html body.abyss-noctra .local-note { display: none; }
+
+/* ─────────── Diálogos / modales ─────────── */
+html body.abyss-noctra dialog {
+  background: var(--hb-surface); color: #fff; border: 0; border-radius: 14px; padding: 0; box-shadow: 0 30px 90px rgba(0, 0, 0, .8);
+  font-family: var(--hb-font);
+}
+html body.abyss-noctra dialog::backdrop { background: rgba(0, 0, 0, .82); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+html body.abyss-noctra dialog[open] { animation: hbo-modal .26s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes hbo-modal { from { opacity: 0; transform: translateY(18px) scale(.985); } to { opacity: 1; transform: none; } }
+html body.abyss-noctra dialog .eyebrow, html body.abyss-noctra dialog .eyebrow.purple { color: var(--hb-muted); letter-spacing: .12em; font: 700 11px/1 var(--hb-font); }
+html body.abyss-noctra dialog .close {
+  width: 38px; height: 38px; min-height: 38px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .65); color: #fff;
+  font-size: 22px; display: grid; place-items: center; cursor: pointer; transition: background .15s ease;
+}
+html body.abyss-noctra dialog .close:hover { background: #fff; color: #000; }
+html body.abyss-noctra dialog .close svg { width: 20px; height: 20px; }
+html body.abyss-noctra dialog input,
+html body.abyss-noctra dialog textarea {
+  background: var(--hb-surface-2); color: #fff; border: 1px solid transparent; border-radius: 8px; font: 500 15px var(--hb-font);
+}
+html body.abyss-noctra dialog input:focus, html body.abyss-noctra dialog textarea:focus { border-color: #fff; outline: none; }
+
+/* Ficha de detalle */
+html body.abyss-noctra #details {
+  width: min(880px, calc(100vw - 32px)) !important; max-width: none; max-height: min(92dvh, 900px); overflow: hidden auto; padding: 0; background: #14141a;
+}
+html body.abyss-noctra #detail-content { padding: 0 0 26px; }
+html body.abyss-noctra #details .detail-art {
+  position: relative; height: clamp(220px, 40vw, 430px); margin: 0 0 -70px; overflow: hidden; border-radius: 14px 14px 0 0; background: #0b0b0e;
+}
+html body.abyss-noctra #details .detail-art img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; opacity: 1; filter: none; }
+html body.abyss-noctra #details .detail-art::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(0deg, #14141a 0%, rgba(20, 20, 26, .6) 28%, rgba(20, 20, 26, 0) 60%);
+}
+html body.abyss-noctra #details .detail-art .close { position: absolute; top: 14px; right: 14px; z-index: 3; }
+html body.abyss-noctra #details #detail-content > .eyebrow,
+html body.abyss-noctra #details #detail-content > h2,
+html body.abyss-noctra #details #detail-content > .detail-meta,
+html body.abyss-noctra #details #detail-content > .detail-desc,
+html body.abyss-noctra #details #detail-content > .button-row,
+html body.abyss-noctra #details #detail-content > .notice,
+html body.abyss-noctra #details #detail-content > .detail-recommendations,
+html body.abyss-noctra #details #detail-content > .detail-bottom { position: relative; z-index: 2; margin-left: clamp(18px, 4vw, 44px); margin-right: clamp(18px, 4vw, 44px); }
+html body.abyss-noctra #details #detail-content > .eyebrow { display: none; }
+html body.abyss-noctra #details #detail-content > h2 { margin-top: 0; margin-bottom: 8px; font: 800 clamp(26px, 4vw, 42px)/1.05 var(--hb-font); letter-spacing: -.03em; }
+html body.abyss-noctra #details .detail-meta { margin-top: 0; margin-bottom: 14px; color: #c9c9d2; font: 500 14px/1.4 var(--hb-font); }
+html body.abyss-noctra #details .detail-desc { max-width: 66ch; margin-bottom: 20px; color: #e8e8ee; font: 400 15.5px/1.6 var(--hb-font); }
+html body.abyss-noctra #details .button-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+html body.abyss-noctra #details .notice { color: var(--hb-muted); font-size: 13px; background: none; border: 0; padding: 0; }
+html body.abyss-noctra #details .detail-recommendations { background: none; border: 0; padding: 0; margin-top: 8px; }
+html body.abyss-noctra #details .detail-bottom { display: flex; gap: 18px; padding-top: 12px; border-top: 1px solid var(--hb-line); margin-top: 16px; }
+
+/* Sugerencias de la ficha y del reproductor (carrusel horizontal) */
+html body.abyss-noctra #player-recommendations,
+html body.abyss-noctra #detail-recommendations { background: none; border: 0; padding: 0; }
+html body.abyss-noctra #player-recommendations h3,
+html body.abyss-noctra #detail-recommendations h3 { font: 700 18px var(--hb-font); margin: 6px 0 12px; }
+html body.abyss-noctra .player-rec-item { background: var(--hb-surface-2); border: 0; border-radius: var(--hb-radius); transition: transform .2s ease; }
+html body.abyss-noctra .player-rec-item:hover, html body.abyss-noctra .player-rec-item:focus-visible { background: var(--hb-surface-3); transform: translateY(-3px); }
+html body.abyss-noctra .player-rec-item small { color: var(--hb-muted); }
+html body.abyss-noctra .player-rec-arrow { border: 0; background: rgba(255, 255, 255, .12); border-radius: 50%; width: 36px; height: 36px; font-size: 26px; }
+html body.abyss-noctra .player-rec-arrow:hover { background: #fff; color: #000; }
+
+/* Series: temporadas y episodios */
+html body.abyss-noctra #episodes-dialog { width: min(980px, calc(100vw - 32px)); max-height: 92dvh; background: #14141a; }
+html body.abyss-noctra .noctra-season-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+html body.abyss-noctra .noctra-season-tabs .chip { background: rgba(255, 255, 255, .1); }
+html body.abyss-noctra .noctra-episode-play {
+  border: 0; border-radius: 10px; background: transparent; transition: background .15s ease;
+}
+html body.abyss-noctra .noctra-episode-play:hover, html body.abyss-noctra .noctra-episode-play:focus-visible { background: rgba(255, 255, 255, .08); }
+html body.abyss-noctra .noctra-episode-still { border-radius: 8px; overflow: hidden; }
+html body.abyss-noctra .noctra-episode-play-icon,
+html body.abyss-noctra .noctra-episode-watch { color: #fff !important; }
+html body.abyss-noctra .noctra-season-tabs .chip.selected,
+html body.abyss-noctra .noctra-season-tabs [aria-pressed="true"],
+html body.abyss-noctra .noctra-season-tabs .active { background: #fff !important; color: #000 !important; border-color: #fff !important; }
+html body.abyss-noctra .noctra-season-tabs button { border: 0 !important; background: rgba(255, 255, 255, .12); color: #fff; border-radius: 999px; }
+html body.abyss-noctra .noctra-season-heading,
+html body.abyss-noctra .noctra-season-current { border-color: var(--hb-line); }
+html body.abyss-noctra .noctra-episode-play { border: 0 !important; background: rgba(255, 255, 255, .05); }
+html body.abyss-noctra .noctra-episode-number { color: #fff; font-weight: 800; }
+html body.abyss-noctra .noctra-episode-progress { background: rgba(255, 255, 255, .22); height: 3px; border-radius: 0; }
+html body.abyss-noctra .noctra-episode-progress > span { background: linear-gradient(90deg, var(--hb-accent-2), var(--hb-accent)); box-shadow: none; }
+
+/* ─────────── Pantalla de acceso ─────────── */
+html body.abyss-noctra #noctra-login, html body #noctra-login {
+  position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 20px; overflow: auto;
+  background:
+    radial-gradient(1100px 600px at 70% -10%, rgba(107, 91, 255, .35), transparent 60%),
+    radial-gradient(900px 500px at 0% 110%, rgba(0, 178, 255, .22), transparent 60%),
+    #000;
+}
+html body.abyss-noctra #noctra-login[hidden] { display: none; }
+html body.abyss-noctra #noctra-login .login-frame {
+  width: min(440px, 100%); padding: clamp(28px, 6vw, 48px); border: 0; border-radius: 12px; background: rgba(20, 20, 26, .92);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .7); backdrop-filter: blur(14px);
+}
+html body.abyss-noctra #noctra-login .login-brand {
+  margin: 0 0 14px; font: 800 30px/1 var(--hb-font); letter-spacing: -.02em; text-transform: uppercase;
+  background-image: linear-gradient(95deg, #fff 30%, #b9b0ff 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+}
+html body.abyss-noctra #noctra-login p { color: var(--hb-muted); font: 400 14px/1.5 var(--hb-font); margin: 0 0 22px; }
+html body.abyss-noctra #noctra-login form { display: grid; gap: 14px; }
+html body.abyss-noctra #noctra-login label { display: grid; gap: 7px; color: #d6d6de; font: 600 13px var(--hb-font); }
+html body.abyss-noctra #noctra-login input:not([type="checkbox"]) {
+  min-height: 52px; padding: 0 16px; border: 1px solid transparent; border-radius: 8px; background: #2a2a32; color: #fff; font: 500 16px var(--hb-font);
+}
+html body.abyss-noctra #noctra-login input:not([type="checkbox"]):focus { border-color: #fff; outline: none; background: #33333c; }
+html body.abyss-noctra #noctra-login .noctra-remember-label { display: flex; align-items: center; gap: 10px; font-weight: 500; color: var(--hb-muted); }
+html body.abyss-noctra #noctra-login .primary { min-height: 52px; width: 100%; margin-top: 6px; font-size: 17px; }
+html body.abyss-noctra #noctra-login .login-error { color: #ff7a85; min-height: 18px; margin: 12px 0 0; }
+html body.abyss-noctra #noctra-login .login-footnote { margin: 18px 0 0; text-align: center; font-size: 12px; }
+html body.abyss-noctra #auth-loading { background: #000; color: #fff; }
+
+/* ─────────── Toast ─────────── */
+html body.abyss-noctra #toast {
+  background: #fff; color: #000; border-radius: 8px; border: 0; font: 600 14px var(--hb-font); box-shadow: 0 12px 40px rgba(0, 0, 0, .6);
+}
+
+/* ─────────── Barra inferior (móvil/tableta) ─────────── */
+html body.abyss-noctra #noctra-app .noctra-mobile-nav,
+html body.abyss-noctra .noctra-mobile-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; width: 100%; max-width: none; margin: 0; padding: 8px 6px calc(8px + env(safe-area-inset-bottom));
+  display: none; justify-content: space-around; gap: 0; border: 0; border-radius: 0; box-shadow: 0 -1px 0 var(--hb-line);
+  background: rgba(8, 8, 11, .94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); z-index: 70; transform: none;
+}
+html body.abyss-noctra .noctra-mobile-link {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border: 0; border-radius: 10px;
+  background: none; color: rgba(255, 255, 255, .6); font: 600 10.5px var(--hb-font); letter-spacing: 0; cursor: pointer;
+}
+html body.abyss-noctra .noctra-mobile-link .noctra-mobile-icon { width: 26px; height: 26px; display: grid; place-items: center; font-size: 0; }
+html body.abyss-noctra .noctra-mobile-link .noctra-mobile-icon svg { width: 24px; height: 24px; }
+html body.abyss-noctra .noctra-mobile-link.active, html body.abyss-noctra .noctra-mobile-link[aria-current="page"] { color: #fff; background: none; }
+html body.abyss-noctra .noctra-mobile-link.active .noctra-mobile-icon svg { filter: drop-shadow(0 0 8px rgba(107, 91, 255, .9)); }
+@media (max-width: 900px) {
+  html body.abyss-noctra .noctra-mobile-nav { display: flex; }
+  html body.abyss-noctra #noctra-app { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
+  html body.abyss-noctra #toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
+}
+
+/* ─────────── Tableta ─────────── */
+@media (max-width: 1100px) {
+  :root { --hb-header-h: 62px; }
+  html body.abyss-noctra #noctra-app > header nav .nav { font-size: 14px; }
+  html body.abyss-noctra .hero, html body.abyss-noctra #hero, html body.abyss-noctra #hero.is-abyss-feature { height: min(78vh, 720px); min-height: 520px; }
+  .hbo-tile { width: clamp(124px, 19vw, 190px); }
+  .hbo-tile--wide { width: clamp(210px, 33vw, 330px); }
+}
+
+/* ─────────── Móvil ─────────── */
+@media (max-width: 700px) {
+  :root { --hb-header-h: 56px; --hb-pad: 16px; }
+  html body.abyss-noctra #noctra-app > header,
+  html body.abyss-noctra #noctra-app > header.noctra-header-hidden { gap: 8px; padding: 0 12px 0 16px; flex-wrap: nowrap; height: var(--hb-header-h); }
+  html body.abyss-noctra #noctra-app > header nav { display: none; }
+  html body.abyss-noctra #noctra-app > header .brand { font-size: 20px; }
+  html body.abyss-noctra #noctra-app > header .noctra-global-search { margin-left: auto; }
+  html body.abyss-noctra #noctra-app > header .noctra-global-search:focus-within,
+  html body.abyss-noctra #noctra-app > header .noctra-global-search:has(input:not(:placeholder-shown)) {
+    position: absolute; left: 12px; right: 12px; top: 6px; width: auto; height: 44px; background: #1d1d23; z-index: 5;
+  }
+  html body.abyss-noctra #noctra-app > header .noctra-userbar button:not(.antoo-profile-trigger) { display: none; }
+  html body.abyss-noctra #noctra-app > header .noctra-userbar .antoo-profile-trigger,
+  html body.abyss-noctra #noctra-app > header .header-right .avatar { width: 32px; height: 32px; min-height: 32px; font-size: 0; }
+  html body.abyss-noctra .hero, html body.abyss-noctra #hero, html body.abyss-noctra #hero.is-abyss-feature { height: min(72vh, 640px); min-height: 460px; }
+  html body.abyss-noctra .hero::after {
+    background:
+      linear-gradient(0deg, #000 0%, rgba(0, 0, 0, .86) 22%, rgba(0, 0, 0, .1) 62%),
+      linear-gradient(180deg, rgba(0, 0, 0, .65) 0%, rgba(0, 0, 0, 0) 22%);
+  }
+  html body.abyss-noctra .hero .abyss-hero-backdrop { object-position: center top; }
+  html body.abyss-noctra .hero .hero-content { width: 100%; max-width: none; padding: 0 var(--hb-pad) 88px; align-items: center; text-align: center; }
+  html body.abyss-noctra .hero h1 { text-align: center; font-size: clamp(30px, 9vw, 40px); }
+  html body.abyss-noctra .hero .overline { text-align: center; }
+  html body.abyss-noctra .hero .hero-copy { text-align: center; -webkit-line-clamp: 2; font-size: 14px; margin-bottom: 18px; }
+  html body.abyss-noctra .hero .hero-actions { justify-content: center; width: 100%; }
+  html body.abyss-noctra .hero .hero-actions .primary { flex: 1 1 auto; max-width: 220px; min-height: 48px; }
+  html body.abyss-noctra .hero .hero-actions .hbo-round { width: 48px; min-width: 48px; height: 48px; min-height: 48px; }
+  .hbo-pager { left: 0; right: 0; bottom: 52px; justify-content: center; }
+  .hbo-pager button { width: 26px; }
+  #hbo-rails { margin-top: -30px; }
+  .hbo-rail h2 { font-size: 17px; }
+  .hbo-tile { width: 118px; }
+  .hbo-tile--wide { width: 204px; }
+  .hbo-tile-actions { display: none; }
+  .hbo-tile-info strong { font-size: 12.5px; }
+  html body.abyss-noctra #catalog { padding: calc(var(--hb-header-h) + 14px) 16px 40px; }
+  html body.abyss-noctra .grid, html body.abyss-noctra #real-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 8px; }
+  html body.abyss-noctra .movie-card .card-info strong { font-size: 12px; }
+  html body.abyss-noctra .section-heading h2 { font-size: 26px; }
+  /* Fichas como hoja inferior */
+  html body.abyss-noctra #details, html body.abyss-noctra #episodes-dialog {
+    position: fixed; inset: auto 0 0 0; margin: 0; width: 100% !important; max-width: 100vw; max-height: 94dvh; border-radius: 16px 16px 0 0;
+  }
+  html body.abyss-noctra .section-heading { flex-direction: column; align-items: flex-start; gap: 12px; }
+  html body.abyss-noctra .section-heading > div:first-child { width: 100%; text-align: left; }
+  html body.abyss-noctra .section-heading h2 { text-align: left; }
+  html body.abyss-noctra #catalog .section-heading .tools { width: 100%; max-width: none; margin-left: 0; justify-content: flex-start; }
+  html body.abyss-noctra #catalog .section-heading .tools #sort { min-width: 0; flex: 1; }
+  html body.abyss-noctra #details .detail-art { height: 240px; border-radius: 16px 16px 0 0; }
+}
+@media (max-width: 380px) {
+  html body.abyss-noctra .grid, html body.abyss-noctra #real-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) and (orientation: landscape) and (max-height: 520px) {
+  html body.abyss-noctra .hero, html body.abyss-noctra #hero { height: 100vh; min-height: 340px; }
+  html body.abyss-noctra .hero .hero-content { padding-bottom: 40px; }
+  html body.abyss-noctra .hero h1 { font-size: 28px; }
+  html body.abyss-noctra .hero .hero-copy { display: none; }
+}
+@media (min-width: 701px) and (max-width: 900px) {
+  html body.abyss-noctra #noctra-app > header nav .nav span { display: none; }
+}
+
+/* ─────────── TV ─────────── */
+html body.abyss-noctra.noctra-tv { --hb-header-h: 96px; --hb-pad: 72px; }
+html body.abyss-noctra.noctra-tv #noctra-app > header nav .nav { font-size: 22px; }
+html body.abyss-noctra.noctra-tv .hero h1 { font-size: 84px; }
+html body.abyss-noctra.noctra-tv .hero .hero-copy { font-size: 22px; max-width: 760px; }
+html body.abyss-noctra.noctra-tv .hero .hero-actions .primary { min-height: 68px; font-size: 22px; }
+html body.abyss-noctra.noctra-tv .hero .hero-actions .hbo-round { width: 68px; height: 68px; }
+html body.abyss-noctra.noctra-tv .hbo-tile { width: 260px; }
+html body.abyss-noctra.noctra-tv .hbo-tile--wide { width: 440px; }
+html body.abyss-noctra.noctra-tv .hbo-tile-main:focus-visible .hbo-art { transform: scale(1.1); box-shadow: 0 0 0 4px #fff; }
+html body.abyss-noctra.noctra-tv .hbo-tile-info strong { font-size: 20px; }
+html body.abyss-noctra.noctra-tv .hbo-rail h2 { font-size: 30px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hbo-art, .hbo-tile-actions, html body.abyss-noctra dialog[open], html body.abyss-noctra .hero .abyss-hero-backdrop { animation: none !important; transition: none !important; }
+  .hbo-pager.tick button.active i::after { animation: none; transform: scaleX(1); }
+}
+
+/* ─────────── Reproductor: mismo lenguaje visual ─────────── */
+html body.abyss-noctra .aup-stage {
+  --aup-surface: rgba(12, 12, 16, .94);
+  --aup-surface-solid: #14141a;
+  --aup-border: rgba(255, 255, 255, .12);
+  --aup-text: #fff;
+  --aup-muted: #a9a9b3;
+  --aup-accent: #6b5bff;
+  --aup-accent-strong: #fff;
+  font-family: var(--hb-font);
+}
+html body.abyss-noctra .aup-btn { background: transparent; border: 0; border-radius: 999px; }
+html body.abyss-noctra .aup-btn:hover { background: rgba(255, 255, 255, .18); transform: none; }
+html body.abyss-noctra .aup-btn.is-active { background: rgba(255, 255, 255, .22); color: #fff; }
+html body.abyss-noctra .aup-timeline-track { height: 4px; background: rgba(255, 255, 255, .28); }
+html body.abyss-noctra .aup-timeline-wrap:hover .aup-timeline-track,
+html body.abyss-noctra .aup-timeline-wrap.is-scrubbing .aup-timeline-track { transform: scaleY(1.6); }
+html body.abyss-noctra .aup-timeline-played { background: linear-gradient(90deg, var(--hb-accent-2), var(--hb-accent)); }
+html body.abyss-noctra .aup-timeline-thumb { background: #fff; box-shadow: 0 0 0 4px rgba(107, 91, 255, .45); }
+html body.abyss-noctra .aup-center-play { width: 84px; height: 84px; border: 2px solid rgba(255, 255, 255, .85); background: rgba(0, 0, 0, .55); }
+html body.abyss-noctra .aup-center-play:hover { background: #fff; color: #000; transform: translate(-50%, -50%) scale(1.06); }
+html body.abyss-noctra .aup-resume-toast,
+html body.abyss-noctra .aup-next-card { background: rgba(20, 20, 26, .96); border: 0; border-radius: 12px; box-shadow: 0 20px 50px rgba(0, 0, 0, .7); }
+html body.abyss-noctra .aup-next-play,
+html body.abyss-noctra .aup-resume-toast button { background: #fff; color: #000; border: 0; border-radius: 999px; font-weight: 700; }
+html body.abyss-noctra .aup-next-cancel { background: rgba(255, 255, 255, .14); color: #fff; border: 0; border-radius: 999px; }
+html body.abyss-noctra .aup-drawer { background: #14141a; border-left: 0; }
+html body.abyss-noctra .aup-tab-btn.is-active, html body.abyss-noctra .aup-seg-btn.is-active { background: #fff; color: #000; border-color: #fff; }
+html body.abyss-noctra .aup-spinner { border-top-color: #fff; }
+
+/* Ventana del reproductor (cuando no está en modo inmersivo) */
+html body.abyss-noctra dialog#player { width: min(1180px, 100vw - 24px); max-width: none; background: #000; border-radius: 12px; padding: 0 0 14px; }
+html body.abyss-noctra dialog#player .dialog-top { padding: 14px 16px 6px; align-items: center; }
+html body.abyss-noctra dialog#player h2 { font: 700 18px var(--hb-font); margin: 0; }
+html body.abyss-noctra dialog#player .eyebrow { display: none; }
+html body.abyss-noctra dialog#player .player-tools { padding: 0 16px 10px; color: var(--hb-muted); }
+html body.abyss-noctra dialog#player .player-tools a { color: var(--hb-muted); }
+html body.abyss-noctra dialog#player .player-tools a:hover { color: #fff; }
+html body.abyss-noctra dialog#player #player-recommendations { padding: 8px 16px 0; }
+@media (max-width: 700px) { html body.abyss-noctra dialog#player { width: 100vw; border-radius: 0; } }
+
+/* Perfil, administración y demás paneles */
+html body.abyss-noctra .admin-card, html body.abyss-noctra .admin-panel { background: var(--hb-surface-2); border: 0; border-radius: 12px; }
+html body.abyss-noctra .admin-nav button, html body.abyss-noctra .admin-nav a { border-radius: 999px; }
+html body.abyss-noctra dialog .secondary, html body.abyss-noctra dialog .primary { min-height: 42px; }
+html body.abyss-noctra .drive-panel { background: var(--hb-surface); border: 0; border-radius: 12px; }
