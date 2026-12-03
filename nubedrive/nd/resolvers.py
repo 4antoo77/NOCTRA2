@@ -102,7 +102,8 @@ def new_session() -> requests.Session:
 # ---------------------------------------------------------------- MediaFire
 _MF_BUTTON = re.compile(r'<a[^>]+id="downloadButton"[^>]*>', re.I)
 _MF_ARIA = re.compile(r'<a[^>]+aria-label="Download file"[^>]*>', re.I)
-_MF_ANY = re.compile(r'https?://download[0-9a-z-]*\.mediafire\.com/[^"\'\s<>]+', re.I)
+_MF_ANY = re.compile(r'https?:(?:\\?/){2}download[0-9a-z-]*\.mediafire\.com(?:\\?/)[^"\'\s<>\\]+(?:\\/[^"\'\s<>\\]+)*', re.I)
+_MF_SCRAMBLED = re.compile(r'data-scrambled-url="([^"]+)"', re.I)
 
 
 def parse_mediafire_page(page: str) -> str | None:
@@ -121,8 +122,32 @@ def parse_mediafire_page(page: str) -> str | None:
         href = re.search(r'href="([^"]+)"', tag)
         if href and href.group(1).startswith("http") and "javascript" not in href.group(1):
             return html.unescape(href.group(1))
+    m = _MF_SCRAMBLED.search(page)          # atributo suelto en cualquier etiqueta
+    if m:
+        try:
+            u = base64.b64decode(m.group(1)).decode()
+            if u.startswith("http"):
+                return u
+        except Exception:
+            pass
     m = _MF_ANY.search(page)
-    return html.unescape(m.group(0)) if m else None
+    return html.unescape(m.group(0)).replace("\\/", "/") if m else None
+
+
+def diagnose_mediafire(status: int, page: str) -> str:
+    """Mensaje claro cuando la página no trae el botón de descarga."""
+    low = page.lower()
+    title = (re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S) or [None, ""])[1].strip()[:90]
+    known = [
+        (("invalid or deleted", "file has been deleted", "no longer available", "has been removed", "key you provided"), "MediaFire dice que el archivo fue eliminado o la clave del enlace no es válida."),
+        (("violation", "terms of service", "blocked"), "MediaFire bloqueó este archivo (infracción de normas)."),
+        (("captcha", "are you human", "verify you are", "cf-challenge", "just a moment", "attention required"), "MediaFire pidió comprobar que eres humano (captcha). Abre el enlace en el navegador, descarga ahí y súbelo por otro medio."),
+        (("dkey", "downloadpassword", "password-protected"), "El enlace de MediaFire tiene contraseña de descarga (no soportado)."),
+    ]
+    for keys, msg in known:
+        if any(k in low for k in keys):
+            return msg
+    return f"No se encontró el botón de descarga de MediaFire (HTTP {status}, título: «{title or 'sin título'}», {len(page)} bytes)."
 
 
 def _mf_name_from_url(url: str) -> str | None:
@@ -148,9 +173,7 @@ def resolve_mediafire(session, url, allow_private=False) -> list[Item]:
     r.close()
     direct = parse_mediafire_page(page)
     if not direct:
-        if re.search(r"password", page, re.I) and re.search(r"dkey|downloadPassword|passwordProtected", page, re.I):
-            raise LinkError("El enlace de MediaFire está protegido con contraseña de descarga (no soportado).")
-        raise LinkError("No se encontró el botón de descarga de MediaFire (enlace caído o con captcha).")
+        raise LinkError(diagnose_mediafire(r.status_code, page))
     return [Item(url=direct, name=_mf_name_from_url(url), headers={"Referer": url})]
 
 

@@ -93,6 +93,11 @@ def test_mediafire_parse():
     page2 = '<a id="downloadButton" href="https://download1.mediafire.com/q/f.rar">Download</a>'
     assert R.parse_mediafire_page(page2) == "https://download1.mediafire.com/q/f.rar"
     assert R.parse_mediafire_page("<html>nada</html>") is None
+    esc = '<script>var u="https:\\/\\/download88.mediafire.com\\/k\\/abc\\/Archivo.rar";</script>'
+    assert R.parse_mediafire_page(esc) == "https://download88.mediafire.com/k/abc/Archivo.rar"
+    assert "eliminado" in R.diagnose_mediafire(200, "<title>x</title> Invalid or Deleted File")
+    assert "captcha" in R.diagnose_mediafire(403, "<title>Just a moment...</title>")
+    assert "HTTP 200" in R.diagnose_mediafire(200, "<title>Algo raro</title>")
     assert R._mf_name_from_url("https://www.mediafire.com/file/k3y/Mi%20Juego.rar/file") == "Mi Juego.rar"
 
 
