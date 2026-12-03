@@ -404,7 +404,7 @@
       about.append(full, facts([
         ['Género', m.genre], ['Año', m.year && String(m.year)], ['Duración', fmtDuration(m.duration)],
         ['Calificación', Number(m.rating) > 0 ? Number(m.rating).toFixed(1) + ' / 10' : ''],
-        ['Origen', m.local ? 'Archivo local' : 'Google Drive'], ['Versiones', quality]
+        ['Versiones', quality]
       ]));
       body.append(about);
       if (recs) {
@@ -646,6 +646,38 @@
   rails.after(strip);
   new MutationObserver(() => { strip.hidden = rails.hidden; }).observe(rails, { attributes: true, attributeFilter: ['hidden'] });
   strip.hidden = true;
+
+  /* Formulario de sugerencias: tipo como selector visual y contador de comentario */
+  (() => {
+    const form = $('#suggestion-form');
+    if (!form || form.dataset.hbo) return;
+    form.dataset.hbo = '1';
+    const select = form.elements.type;
+    if (select) {
+      const seg = el('div', 'hbo-seg');
+      seg.setAttribute('role', 'radiogroup');
+      seg.setAttribute('aria-label', 'Tipo de título');
+      [['movie', 'Película', ICON.film], ['tv', 'Serie', ICON.tv]].forEach(([value, label, icon]) => {
+        const b = el('button', null, icon + '<span>' + label + '</span>');
+        b.type = 'button'; b.dataset.value = value; b.setAttribute('role', 'radio');
+        b.addEventListener('click', () => { select.value = value; paint(); });
+        seg.append(b);
+      });
+      const paint = () => seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.value === select.value)));
+      select.closest('label').classList.add('hbo-seg-source');
+      (select.closest('.form-row') || select.closest('label')).before(seg);
+      form.addEventListener('reset', () => setTimeout(paint));
+      paint();
+    }
+    const note = form.elements.note;
+    if (note) {
+      const count = el('small', 'hbo-count', '0 / ' + (note.maxLength || 500));
+      note.closest('label').append(count);
+      const upd = () => { count.textContent = note.value.length + ' / ' + (note.maxLength || 500); };
+      note.addEventListener('input', upd);
+      form.addEventListener('reset', () => setTimeout(upd));
+    }
+  })();
 
   syncNav(); syncGenres();
 

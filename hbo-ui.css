@@ -1031,3 +1031,189 @@ html body.abyss-noctra .hbo-page-copy .hbo-round {
 html body.abyss-noctra .hbo-round svg { display: block; margin: 0; }
 html body.abyss-noctra .primary, html body.abyss-noctra .secondary { box-sizing: border-box; }
 html body.abyss-noctra .hero .hero-actions > button { flex-shrink: 0; }
+
+/* ═══════════ Administración: pantalla completa con menú lateral ═══════════ */
+html body.abyss-noctra dialog#noctra-admin-dialog {
+  position: fixed; inset: 0; margin: 0; width: 100% !important; max-width: none !important; height: 100%; max-height: none !important;
+  border: 0; border-radius: 0; padding: 0; background: #08080b; color: #fff; overflow: hidden auto; overscroll-behavior: contain;
+}
+html body.abyss-noctra dialog#noctra-admin-dialog[open] {
+  display: grid; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: auto 1fr; align-content: start; align-items: start;
+}
+html body.abyss-noctra dialog#noctra-admin-dialog::backdrop { background: #000; }
+html body.abyss-noctra #noctra-admin-dialog .admin-shell-head {
+  grid-column: 1 / -1; padding: 24px clamp(20px, 3.4vw, 48px) 18px; align-items: center; border-bottom: 1px solid var(--hb-line);
+}
+html body.abyss-noctra #noctra-admin-dialog .admin-shell-head h2 { font: 800 clamp(24px, 3vw, 32px)/1.1 var(--hb-font); }
+html body.abyss-noctra #noctra-admin-dialog .admin-nav {
+  grid-column: 1; position: sticky; top: 0; flex-direction: column; gap: 4px; padding: 20px 14px 20px clamp(14px, 2.4vw, 36px);
+  background: none; border: 0; overflow: visible; align-self: start;
+}
+html body.abyss-noctra #noctra-admin-dialog .admin-nav button {
+  width: 100%; justify-content: flex-start; display: flex; align-items: center; gap: 10px; text-align: left; min-height: 46px; padding: 0 16px;
+  border-radius: 10px; background: none; color: var(--hb-muted); font: 600 15px var(--hb-font);
+}
+html body.abyss-noctra #noctra-admin-dialog .admin-nav button:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+html body.abyss-noctra #noctra-admin-dialog .admin-nav button[aria-pressed="true"] { background: rgba(255, 255, 255, .12); color: #fff; box-shadow: inset 3px 0 0 #fff; }
+html body.abyss-noctra #noctra-admin-dialog .admin-badge {
+  margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; display: inline-grid; place-items: center; border-radius: 999px;
+  background: var(--hb-accent, #7c5cff); color: #fff; font: 700 12px/1 var(--hb-font);
+}
+html body.abyss-noctra #noctra-admin-dialog .admin-badge[hidden] { display: none; }
+html body.abyss-noctra #noctra-admin-dialog .admin-panel { grid-column: 2; grid-row: 2; padding: 26px clamp(20px, 3.4vw, 48px) 60px 8px; max-width: 1100px; width: 100%; box-sizing: border-box; }
+html body.abyss-noctra #noctra-admin-dialog .admin-panel-heading h3 { font: 800 24px/1.15 var(--hb-font); letter-spacing: -.01em; }
+html body.abyss-noctra #noctra-admin-dialog .admin-panel-heading .secondary { min-height: 42px; padding: 0 18px; }
+
+/* Resumen */
+.admin-activity-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin: 0 0 22px; }
+.admin-stat {
+  display: flex; flex-direction: column; justify-content: center; gap: 6px; min-height: 96px; padding: 16px 18px; border-radius: 12px; border: 0;
+  background: var(--hb-surface-2, #1a1a1f); color: #fff; text-align: left; font: inherit;
+}
+.admin-stat strong { font: 800 32px/1 var(--hb-font); letter-spacing: -.02em; color: #fff; }
+.admin-stat span { font: 500 13px/1.3 var(--hb-font); color: var(--hb-muted); }
+.admin-stat.is-hot { background: linear-gradient(135deg, rgba(124, 92, 255, .38), rgba(60, 40, 140, .22)); }
+.admin-stat.is-hot span { color: #d8ceff; }
+button.admin-stat { cursor: pointer; transition: transform .15s ease, background .15s ease; }
+button.admin-stat:hover { transform: translateY(-2px); background: #24242b; }
+button.admin-stat.is-hot:hover { background: linear-gradient(135deg, rgba(124, 92, 255, .5), rgba(60, 40, 140, .3)); }
+.admin-block-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.admin-block { padding: 18px 20px; border-radius: 12px; background: var(--hb-surface-2, #1a1a1f); }
+.admin-block h4 { margin: 0 0 10px !important; font: 700 15px var(--hb-font) !important; }
+.admin-rank { list-style: none; margin: 0; padding: 0; counter-reset: rank; }
+.admin-rank li { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 10px 0; border-top: 1px solid var(--hb-line); counter-increment: rank; font: 400 14px/1.35 var(--hb-font); }
+.admin-rank li:first-child { border-top: 0; }
+.admin-rank li:not(.admin-rank-empty)::before { content: counter(rank); flex: none; width: 22px; color: var(--hb-muted); font-weight: 700; }
+.admin-rank li strong { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.admin-rank li span { flex: none; color: var(--hb-muted); font-size: 13px; text-align: right; }
+.admin-rank-empty { color: var(--hb-muted); }
+
+/* Sugerencias */
+.admin-filter-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 18px; }
+.admin-filter { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 16px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .1); color: #fff; font: 600 14px var(--hb-font); cursor: pointer; }
+.admin-filter:hover { background: rgba(255, 255, 255, .18); }
+.admin-filter[aria-selected="true"] { background: #fff; color: #000; }
+.admin-filter-count { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, .16); font-size: 12px; text-align: center; }
+.admin-filter[aria-selected="true"] .admin-filter-count { background: rgba(0, 0, 0, .12); }
+#admin-suggestions { display: grid; gap: 12px; }
+.admin-sug { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 20px; border-radius: 12px; background: var(--hb-surface-2, #1a1a1f); box-shadow: inset 3px 0 0 #e6b84c; }
+.admin-sug.is-added { box-shadow: inset 3px 0 0 #3ecf8e; }
+.admin-sug.is-declined { box-shadow: inset 3px 0 0 #555; opacity: .8; }
+.admin-sug-body { flex: 1; min-width: 0; }
+.admin-sug-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.admin-sug-title { font: 700 17px/1.25 var(--hb-font); overflow-wrap: anywhere; }
+.admin-sug-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; color: var(--hb-muted); font: 500 13px var(--hb-font); }
+.admin-sug-kind { padding: 1px 8px; border-radius: 6px; background: rgba(255, 255, 255, .1); color: #fff; font-weight: 600; }
+.admin-sug-note { margin: 10px 0 0; color: #cfcfd8; font: italic 400 14px/1.45 var(--hb-font); overflow-wrap: anywhere; }
+.admin-sug-have { margin: 10px 0 0; color: #e6b84c; font: 600 13px var(--hb-font); }
+.admin-sug .admin-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; flex: none; max-width: 300px; }
+.suggestion-status-tag { display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; font: 700 12px var(--hb-font); background: rgba(230, 184, 76, .16); color: #f0c866; border: 0; }
+.suggestion-status-tag.is-added { background: rgba(62, 207, 142, .16); color: #5fe0a6; }
+.suggestion-status-tag.is-declined { background: rgba(255, 255, 255, .1); color: var(--hb-muted); }
+html body.abyss-noctra #noctra-admin-dialog .admin-actions button.is-main { background: #fff; color: #000; }
+html body.abyss-noctra #noctra-admin-dialog .admin-actions button.is-main:hover { background: #e4e4ec; }
+html body.abyss-noctra #noctra-admin-dialog .admin-actions button.is-danger { color: #ff8a94; }
+html body.abyss-noctra #noctra-admin-dialog .admin-actions button.is-danger:hover { background: rgba(255, 138, 148, .18); color: #ffb3ba; }
+.admin-empty { display: grid; gap: 6px; justify-items: center; padding: 40px 16px; border-radius: 12px; background: var(--hb-surface-2, #1a1a1f); color: var(--hb-muted); text-align: center; font: 400 14px var(--hb-font); }
+.admin-empty strong { color: #fff; font: 700 16px var(--hb-font); }
+
+/* Usuarios */
+html body.abyss-noctra #noctra-admin-dialog .admin-user-create, html body.abyss-noctra #noctra-admin-dialog .admin-user-list { padding: 20px; }
+html body.abyss-noctra #noctra-admin-dialog #new-user-form { grid-template-columns: 1fr 1fr auto; align-items: end; }
+html body.abyss-noctra #noctra-admin-dialog #new-user-form label { margin: 0; }
+html body.abyss-noctra #noctra-admin-dialog #new-user-form .primary { min-height: 46px; }
+.admin-list-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
+.admin-list-head h4 { margin: 0 !important; }
+.admin-list-head input { width: min(280px, 100%); min-height: 40px; border-radius: 999px; padding: 0 16px; background: rgba(255, 255, 255, .08); border: 0; color: #fff; font: 400 14px var(--hb-font); }
+#admin-users { display: grid; gap: 10px; }
+.admin-user { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; padding: 14px 16px; border-radius: 12px; background: rgba(255, 255, 255, .05); }
+.admin-user.is-off { opacity: .72; }
+.admin-user-who { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.admin-user-who .antoo-profile-avatar { flex: none; width: 46px; height: 46px; font-size: 18px; }
+.admin-user-info { display: grid; gap: 5px; min-width: 0; }
+.admin-user-info strong { font: 700 16px var(--hb-font); overflow-wrap: anywhere; }
+.admin-user-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.admin-tag { padding: 2px 9px; border-radius: 999px; background: rgba(255, 255, 255, .1); color: #d4d4dc; font: 600 11.5px var(--hb-font); }
+.admin-tag.is-admin { background: rgba(124, 92, 255, .28); color: #d8ceff; }
+.admin-tag.is-on { background: rgba(62, 207, 142, .14); color: #5fe0a6; }
+.admin-tag.is-off { background: rgba(255, 138, 148, .14); color: #ff9aa3; }
+.admin-user .admin-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-photo { flex: 1 1 100%; display: flex; gap: 8px; }
+.admin-photo[hidden] { display: none; }
+.admin-photo input { flex: 1; min-width: 0; min-height: 40px; border-radius: 10px; padding: 0 12px; background: rgba(0, 0, 0, .4); border: 1px solid var(--hb-line); color: #fff; font: 400 14px var(--hb-font); }
+.admin-photo button { min-height: 40px; padding: 0 18px; border: 0; border-radius: 999px; font: 700 13px var(--hb-font); cursor: pointer; }
+#admin-error:not(:empty), #admin-catalog-error:not(:empty) { margin: 12px 0 0; padding: 10px 14px; border-radius: 10px; background: rgba(255, 255, 255, .07); color: #fff; font: 500 14px var(--hb-font); }
+
+/* Catálogo */
+#admin-drive-slot .drive-panel { margin: 0; padding: 0; background: none; border: 0; box-shadow: none; }
+#admin-drive-slot .drive-panel .eyebrow, #admin-drive-slot .drive-panel h3 { display: none; }
+#admin-drive-slot .drive-panel #drive-status { margin: 0 0 12px; color: #d4d4dc; }
+html body.abyss-noctra #noctra-admin-dialog .admin-card { margin-bottom: 14px; padding: 4px 20px; }
+html body.abyss-noctra #noctra-admin-dialog .admin-card > summary { min-height: 56px; display: flex; align-items: center; font: 700 16px var(--hb-font); cursor: pointer; }
+html body.abyss-noctra #noctra-admin-dialog .admin-card[open] > summary { margin-bottom: 4px; }
+html body.abyss-noctra #noctra-admin-dialog .admin-card > .button-row { padding-bottom: 14px; }
+.admin-advanced { margin: 6px 0 16px; padding-top: 12px; border-top: 1px solid var(--hb-line); }
+.admin-advanced > summary { cursor: pointer; color: var(--hb-muted); font: 600 14px var(--hb-font); padding: 6px 0; }
+.admin-advanced .admin-import-label { display: block; margin: 12px 0 6px; }
+
+/* Móvil / tablet */
+@media (max-width: 899px) {
+  html body.abyss-noctra dialog#noctra-admin-dialog[open] { display: block; }
+  html body.abyss-noctra #noctra-admin-dialog .admin-shell-head { padding: 18px 16px 14px; }
+  html body.abyss-noctra #noctra-admin-dialog .admin-shell-subtitle { display: none; }
+  html body.abyss-noctra #noctra-admin-dialog .admin-nav {
+    position: sticky; top: 0; z-index: 5; flex-direction: row; gap: 6px; padding: 10px 12px; overflow-x: auto; background: #08080b; border-bottom: 1px solid var(--hb-line);
+  }
+  html body.abyss-noctra #noctra-admin-dialog .admin-nav button { width: auto; flex: none; min-height: 40px; border-radius: 999px; background: rgba(255, 255, 255, .1); color: #fff; box-shadow: none !important; justify-content: center; }
+  html body.abyss-noctra #noctra-admin-dialog .admin-nav button[aria-pressed="true"] { background: #fff; color: #000; }
+  html body.abyss-noctra #noctra-admin-dialog .admin-badge { margin-left: 8px; }
+  html body.abyss-noctra #noctra-admin-dialog .admin-panel { padding: 20px 16px 90px; max-width: none; }
+  .admin-block-grid { grid-template-columns: 1fr; }
+  .admin-activity-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-sug { flex-direction: column; align-items: stretch; gap: 14px; }
+  .admin-sug .admin-actions { justify-content: flex-start; max-width: none; }
+  html body.abyss-noctra #noctra-admin-dialog #new-user-form { grid-template-columns: 1fr; }
+  .admin-user .admin-actions { width: 100%; }
+  .admin-list-head { flex-direction: column; align-items: stretch; }
+  .admin-list-head input { width: 100%; }
+}
+
+/* ═══════════ Sugerir un título (usuario) ═══════════ */
+.hbo-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 4px; }
+.hbo-seg button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border: 2px solid transparent; border-radius: 12px;
+  background: var(--hb-surface-2, #1a1a1f); color: var(--hb-muted); font: 600 15px var(--hb-font); cursor: pointer; transition: background .15s ease, color .15s ease;
+}
+.hbo-seg button svg { width: 20px; height: 20px; }
+.hbo-seg button:hover { color: #fff; }
+.hbo-seg button[aria-checked="true"] { background: #fff; color: #000; }
+.hbo-seg-source { display: none !important; }
+.hbo-count { display: block; margin-top: 4px; text-align: right; color: var(--hb-muted); font: 400 12px var(--hb-font); }
+html body.abyss-noctra #suggestion-dialog .form-row { grid-template-columns: 1fr; }
+html body.abyss-noctra #suggestion-dialog .suggestion-status { min-height: 20px; margin: 4px 0 8px; color: #f0c866; font: 600 14px var(--hb-font); }
+html body.abyss-noctra #suggestion-dialog .suggestion-history-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 12px 14px; margin-bottom: 8px; border: 0; border-radius: 10px; background: var(--hb-surface-2, #1a1a1f); }
+html body.abyss-noctra #suggestion-dialog .suggestion-history-row strong { font: 700 15px var(--hb-font); overflow-wrap: anywhere; }
+html body.abyss-noctra #suggestion-dialog .suggestion-history-row small { grid-column: 1 / -1; color: var(--hb-muted); font: 400 12.5px var(--hb-font); }
+
+/* Sin enlaces a Drive en el reproductor */
+#drive-open { display: none !important; }
+html body.abyss-noctra #noctra-admin-dialog .admin-activity-cards .admin-stat { align-items: flex-start; text-align: left; justify-content: center; border: 0; padding: 16px 18px; background-color: var(--hb-surface-2, #1a1a1f); }
+html body.abyss-noctra #noctra-admin-dialog .admin-activity-cards .admin-stat.is-hot { background: linear-gradient(135deg, rgba(124, 92, 255, .38), rgba(60, 40, 140, .22)); }
+html body.abyss-noctra #noctra-admin-dialog .admin-block { padding: 18px 20px; border-top: 0; }
+html body.abyss-noctra #noctra-admin-dialog .admin-nav button[aria-pressed="true"] { box-shadow: none; }
+.admin-sug .admin-actions { max-width: 390px; }
+html body.abyss-noctra #noctra-admin-dialog .admin-activity-cards .admin-stat { display: flex !important; flex-direction: column; align-items: flex-start !important; text-align: left !important; justify-content: center; gap: 6px; border: 0 !important; border-radius: 12px; padding: 16px 18px; }
+html body.abyss-noctra #noctra-admin-dialog .admin-activity-cards .admin-stat strong { font-size: 32px; color: #fff; }
+html body.abyss-noctra #noctra-admin-dialog .admin-activity-cards .admin-stat span { font-size: 13px; color: var(--hb-muted); }
+html body.abyss-noctra #noctra-admin-dialog .admin-activity-cards .admin-stat.is-bad { background: linear-gradient(135deg, rgba(255, 110, 120, .3), rgba(120, 30, 40, .2)); }
+html body.abyss-noctra #noctra-admin-dialog .admin-activity-cards .admin-stat.is-bad span { color: #ffc0c6; }
+html body.abyss-noctra #noctra-admin-dialog #admin-drive-slot .drive-panel { display: flex !important; flex-wrap: wrap; padding: 0 0 14px; background: none !important; border: 0 !important; border-radius: 0; }
+html body.abyss-noctra #noctra-admin-dialog #admin-drive-slot .drive-panel > div:first-child { flex: 1 1 280px; }
+html body.abyss-noctra #noctra-admin-dialog .admin-user-list #admin-users { overflow: visible; border: 0; border-radius: 0; }
+html body.abyss-noctra #noctra-admin-dialog .admin-error:empty { display: none; }
+html body.abyss-noctra #noctra-admin-dialog #admin-activity { min-height: 0; color: #fff; font-size: 14px; }
+html body.abyss-noctra #noctra-admin-dialog .admin-user-create h4 { margin-bottom: 14px; }
+html body.abyss-noctra #noctra-admin-dialog .admin-card > .admin-note:first-of-type { margin: 0 0 12px; }
+html body.abyss-noctra #noctra-admin-dialog .admin-card > summary { padding-left: 0; padding-right: 0; }
+html body.abyss-noctra #noctra-admin-dialog #admin-metadata-slot, html body.abyss-noctra #noctra-admin-dialog #admin-drive-slot { padding: 0 !important; margin: 0 !important; }
+html body.abyss-noctra #noctra-admin-dialog #admin-metadata-slot .admin-note { margin-left: 0; }
