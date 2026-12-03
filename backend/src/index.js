@@ -72,7 +72,7 @@ async function getUser(req,db){
 }
 const publicUser=u=>({id:u.id,username:u.username,role:u.role,avatarUrl:u.avatarUrl||u.avatar_url||''});
 function checkOrigin(req,env){const o=req.headers.get('Origin');return !o || o===env.PAGES_ORIGIN;}
-function cors(req,env,headers={}){const origin=req.headers.get('Origin');if(origin && origin===env.PAGES_ORIGIN){headers['Access-Control-Allow-Origin']=origin;headers['Vary']='Origin';headers['Access-Control-Allow-Methods']='GET,POST,PUT,PATCH,OPTIONS';headers['Access-Control-Allow-Headers']='Content-Type, Authorization, Range';headers['Access-Control-Expose-Headers']='Content-Length, Content-Range, Accept-Ranges, Content-Type, ETag';headers['Access-Control-Max-Age']='600';}return headers;}
+function cors(req,env,headers={}){const origin=req.headers.get('Origin');if(origin && origin===env.PAGES_ORIGIN){headers['Access-Control-Allow-Origin']=origin;headers['Vary']='Origin';headers['Access-Control-Allow-Methods']='GET,POST,PUT,PATCH,DELETE,OPTIONS';headers['Access-Control-Allow-Headers']='Content-Type, Authorization, Range';headers['Access-Control-Expose-Headers']='Content-Length, Content-Range, Accept-Ranges, Content-Type, ETag';headers['Access-Control-Max-Age']='600';}return headers;}
 async function limiter(db,key){const t=now();const x=await db.prepare('SELECT failures,window_start FROM attempts WHERE attempt_key=?').bind(key).first();if(x&&x.failures>=6 && t-x.window_start<900)return false;if(x && t-x.window_start>=900)await db.prepare('DELETE FROM attempts WHERE attempt_key=?').bind(key).run();return true;}
 async function penalize(db,key){const t=now();await db.prepare('INSERT INTO attempts(attempt_key,failures,window_start) VALUES(?,1,?) ON CONFLICT(attempt_key) DO UPDATE SET failures=CASE WHEN ?-window_start>900 THEN 1 ELSE failures+1 END,window_start=CASE WHEN ?-window_start>900 THEN ? ELSE window_start END').bind(key,t,t,t,t).run();}
 async function login(db,req){
@@ -183,6 +183,22 @@ async function adminActivity(db,req){
   return json({days,summary:summary.results||[],recentErrors:recentErrors.results||[],topTitles:topTitles.results||[],topUsers:topUsers.results||[]});
 }
 async function createUser(db,req){const v=await input(req);if(!userValid(v.username)||!passValid(v.password))return fail('Usuario inválido o contraseña de menos de 8 caracteres.',400);const p=await createPassword(v.password);try{const r=await db.prepare("INSERT INTO users(username,password_hash,salt,role,created_at) VALUES(?,?,?,'viewer',?)").bind(v.username,p.hash,p.salt,now()).run();return json({id:r.meta.last_row_id,username:v.username},201);}catch(e){return fail('El usuario ya existe o no se pudo crear.',409);}}
+async function deleteUser(db,me,id){
+  await ensureUserAvatarColumn(db);
+  const u=await db.prepare('SELECT id,username,role FROM users WHERE id=?').bind(id).first();
+  if(!u)return fail('Usuario inexistente.',404);
+  if(u.role==='admin')return fail('No se puede eliminar al administrador.',403);
+  if(Number(u.id)===Number(me.id))return fail('No puedes eliminar tu propia cuenta.',403);
+  await ensureSuggestionTable(db);await ensureWatchTables(db);
+  await db.batch([
+    db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id),
+    db.prepare('DELETE FROM watch_progress WHERE user_id=?').bind(id),
+    db.prepare('DELETE FROM watch_events WHERE user_id=?').bind(id),
+    db.prepare('DELETE FROM title_suggestions WHERE user_id=?').bind(id),
+    db.prepare('DELETE FROM users WHERE id=?').bind(id)
+  ]);
+  return json({ok:true,deleted:u.username});
+}
 async function updateUser(db,req,me,id){await ensureUserAvatarColumn(db);const v=await input(req);const u=await db.prepare('SELECT * FROM users WHERE id=?').bind(id).first();if(!u)return fail('Usuario inexistente.',404);if(u.role==='admin' && v.disabled===true)return fail('No se puede desactivar el administrador.',403);if(typeof v.disabled==='boolean'){
   await db.prepare('UPDATE users SET disabled=? WHERE id=?').bind(v.disabled?1:0,id).run();if(v.disabled)await db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id).run();
 }
@@ -768,6 +784,7 @@ export default {async fetch(request,env,ctx){
       else if(path==='/api/admin/metadata/details' && request.method==='GET')response=await metadataDetails(request,env);
       else if(path==='/api/admin/users' && request.method==='GET')response=await users(env.DB);
       else if(path==='/api/admin/users' && request.method==='POST')response=await createUser(env.DB,request);
+      else if(/^\/api\/admin\/users\/\d+$/.test(path)&&request.method==='DELETE')response=await deleteUser(env.DB,me,Number(path.split('/').pop()));
       else if(/^\/api\/admin\/users\/\d+$/.test(path)&&request.method==='PATCH')response=await updateUser(env.DB,request,me,Number(path.split('/').pop()));
       else if(path==='/api/admin/metadata/status' && request.method==='GET')response=json(await metadataStatus(env.DB,env));
       else if(path==='/api/admin/metadata/sync' && request.method==='POST'){

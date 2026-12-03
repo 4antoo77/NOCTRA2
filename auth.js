@@ -646,7 +646,16 @@
         pass.onclick=async()=>{const p=prompt('Nueva contraseña para '+u.username+' (8 caracteres mínimo):');if(p===null)return;try{await request('/api/admin/users/'+u.id,{method:'PATCH',body:{password:p}});msg('Contraseña de '+u.username+' actualizada. Sus sesiones anteriores se cerraron.');}catch(e){msg(e.message);}};
         const block=mk('button',u.disabled?'is-main':'is-danger',u.disabled?'Reactivar':'Desactivar');block.type='button';
         block.onclick=async()=>{if(!u.disabled&&!confirm('¿Desactivar a '+u.username+'? No podrá entrar hasta que lo reactives.'))return;try{await request('/api/admin/users/'+u.id,{method:'PATCH',body:{disabled:!u.disabled}});msg(u.username+(u.disabled?' reactivado.':' desactivado.'));await listUsers();}catch(e){msg(e.message);}};
-        actions.append(pass,block);
+        const del=mk('button','is-danger','Eliminar');del.type='button';
+        del.onclick=async()=>{
+          const typed=prompt('Vas a eliminar la cuenta de «'+u.username+'» junto con su historial, progreso y sugerencias. Esta acción no se puede deshacer.\n\nPara confirmar, escribe su nombre de usuario:');
+          if(typed===null)return;
+          if(typed.trim().toLowerCase()!==u.username.toLowerCase()){msg('El nombre no coincide. No se eliminó nada.');return;}
+          del.disabled=true;
+          try{await request('/api/admin/users/'+u.id,{method:'DELETE'});msg('Usuario '+u.username+' eliminado.');await listUsers();void loadSuggestions();}
+          catch(e){del.disabled=false;msg(/404|405|not found|fetch|conexi/i.test(e.message)?'El servidor aún no admite eliminar usuarios. Publica la última versión del Worker.':e.message);}
+        };
+        actions.append(pass,block,del);
       }
       row.append(who,actions,photo);box.append(row);
     }
