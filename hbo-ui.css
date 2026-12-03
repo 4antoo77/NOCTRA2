@@ -790,3 +790,136 @@ html body.abyss-noctra #episodes-dialog .hbo-page--series .noctra-episode-linked
   html body.abyss-noctra dialog.hbo-fullpage#details,
   html body.abyss-noctra dialog.hbo-fullpage#episodes-dialog { border-radius: 0; }
 }
+
+/* ═══════════ Orden de secciones y pulido de la interfaz ═══════════ */
+
+/* Navegación: sin contador, «Salir» vive en el perfil */
+html body.abyss-noctra #noctra-app > header nav #count { display: none; }
+html body.abyss-noctra #noctra-app > header .noctra-userbar > button:last-child:not(:first-child) { display: none; }
+html body.abyss-noctra #noctra-app > header .noctra-userbar { gap: 10px; }
+
+/* Barra de pestañas Películas/Series: ya están en la navegación */
+html body.abyss-noctra #catalog .media-tabs { display: none !important; }
+html body.abyss-noctra .chip[hidden], html body.abyss-noctra #filters[hidden] { display: none !important; }
+
+/* Mi lista y resultados: sin filtros que no aplican */
+html body.abyss-noctra.hbo-view-list #filters,
+html body.abyss-noctra.hbo-view-list #sort,
+html body.abyss-noctra.hbo-view-list #suggest-open,
+html body.abyss-noctra.hbo-searching #filters,
+html body.abyss-noctra.hbo-searching #sort,
+html body.abyss-noctra.hbo-searching #suggest-open { display: none !important; }
+html body.abyss-noctra #catalog .section-heading { margin-bottom: 18px; }
+html body.abyss-noctra #catalog .section-heading .tools { gap: 8px; }
+html body.abyss-noctra #suggest-open { min-height: 40px; padding: 0 16px; font-size: 13px; background: transparent; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .35); }
+html body.abyss-noctra #suggest-open:hover { background: rgba(255, 255, 255, .14); }
+
+/* Estado vacío */
+html body.abyss-noctra .empty {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 40px auto 0; max-width: 460px; padding: 56px 24px; text-align: center;
+  border: 1.5px dashed rgba(255, 255, 255, .18); border-radius: 16px; background: rgba(255, 255, 255, .03);
+}
+html body.abyss-noctra .empty[hidden] { display: none; }
+html body.abyss-noctra .empty > div { display: grid; gap: 8px; }
+html body.abyss-noctra .empty h3 { margin: 0; font: 700 22px/1.25 var(--hb-font); color: #fff; }
+html body.abyss-noctra .empty p { margin: 0; font: 400 15px/1.5 var(--hb-font); color: var(--hb-muted); }
+html body.abyss-noctra .empty-symbol { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: rgba(255, 255, 255, .1); font-size: 26px; color: #fff; }
+
+/* Títulos de las fichas: solo al pasar el ratón o con foco (portadas limpias) */
+.hbo-tile-info { position: absolute; left: 0; right: 0; bottom: 0; padding: 38px 10px 10px; border-radius: 0 0 var(--hb-radius) var(--hb-radius);
+  background: linear-gradient(0deg, rgba(0, 0, 0, .9), rgba(0, 0, 0, 0)); opacity: 0; transition: opacity .2s ease; pointer-events: none; z-index: 2; }
+.hbo-tile-main { position: relative; }
+.hbo-tile-info strong { font-size: 13.5px; }
+.hbo-tile:focus-within .hbo-tile-info { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .hbo-tile:hover .hbo-tile-info, .hbo-tile:hover .hbo-tile--wide .hbo-tile-info { opacity: 1; transform: none; }
+  .hbo-tile .hbo-tile-info, .hbo-tile:hover .hbo-tile-info { transform: none; }
+}
+@media (hover: none), (pointer: coarse) { .hbo-tile-info { display: none; } }
+.hbo-art .noctra-card-progress { z-index: 4; }
+
+/* Diálogos: margen interior (los generales; las páginas completas y el reproductor tienen el suyo) */
+html body.abyss-noctra dialog:not(.hbo-fullpage):not(#player):not(#noctra-admin-dialog) { padding: clamp(20px, 3vw, 32px); }
+html body.abyss-noctra dialog:not(.hbo-fullpage) .dialog-top { margin-bottom: 14px; }
+html body.abyss-noctra dialog:not(.hbo-fullpage) .dialog-top h2 { margin: 4px 0 0; font: 800 clamp(22px, 2.4vw, 28px)/1.15 var(--hb-font); letter-spacing: -.02em; }
+html body.abyss-noctra dialog form { display: grid; gap: 14px; }
+html body.abyss-noctra dialog label { display: grid; gap: 7px; color: #d6d6de; font: 600 13px var(--hb-font); }
+html body.abyss-noctra dialog input:not([type="checkbox"]):not([type="file"]), html body.abyss-noctra dialog textarea, html body.abyss-noctra dialog select { min-height: 46px; padding: 0 14px; }
+html body.abyss-noctra dialog textarea { padding: 12px 14px; }
+html body.abyss-noctra dialog .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+html body.abyss-noctra dialog .primary.full { width: 100%; }
+html body.abyss-noctra dialog small, html body.abyss-noctra dialog .hint { color: var(--hb-muted); font-weight: 400; }
+html body.abyss-noctra #suggestion-dialog { width: min(520px, calc(100vw - 32px)); max-height: 92dvh; }
+html body.abyss-noctra #suggestion-dialog .suggestion-history { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--hb-line); }
+html body.abyss-noctra #suggestion-dialog .suggestion-history h3 { margin: 0 0 12px; font: 700 16px var(--hb-font); }
+html body.abyss-noctra #suggestion-dialog .suggestion-intro { margin: 0 0 14px; color: var(--hb-muted); }
+
+/* Perfil */
+html body.abyss-noctra #antoo-profile-dialog { width: min(440px, calc(100vw - 32px)); padding: 30px 28px 26px; text-align: center; }
+html body.abyss-noctra #antoo-profile-dialog .antoo-profile-close { position: absolute; top: 14px; right: 14px; }
+html body.abyss-noctra #antoo-profile-dialog .antoo-profile-head { display: grid; justify-items: center; gap: 8px; }
+html body.abyss-noctra #antoo-profile-dialog h2 { margin: 6px 0 0; font: 800 26px var(--hb-font); }
+html body.abyss-noctra #antoo-profile-dialog .antoo-profile-avatar, html body.abyss-noctra #antoo-profile-dialog .antoo-avatar-large {
+  width: 96px; height: 96px; border-radius: 50%; background: linear-gradient(135deg, var(--hb-accent), var(--hb-accent-2)); border: 0; font: 800 40px var(--hb-font);
+}
+.hbo-profile-role { margin: 0; color: var(--hb-muted); font: 600 13px var(--hb-font); }
+.hbo-profile-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; margin-top: 12px; }
+.hbo-profile-stats div { display: grid; gap: 2px; padding: 12px 8px; border-radius: 12px; background: rgba(255, 255, 255, .07); }
+.hbo-profile-stats strong { font: 800 22px var(--hb-font); }
+.hbo-profile-stats span { color: var(--hb-muted); font: 500 12px var(--hb-font); }
+.hbo-profile-actions { display: grid; gap: 10px; margin-top: 22px; }
+.hbo-profile-actions .secondary, .hbo-profile-actions .primary { width: 100%; min-height: 48px; }
+.hbo-profile-actions .hbo-logout { background: transparent; color: #ff8a94; box-shadow: inset 0 0 0 1.5px rgba(255, 138, 148, .5); }
+.hbo-profile-actions .hbo-logout:hover { background: rgba(255, 138, 148, .14); transform: none; }
+
+/* Invitación a sugerir (final del inicio) */
+.hbo-suggest-strip { display: flex; align-items: center; justify-content: center; gap: 18px; flex-wrap: wrap; padding: 6px var(--hb-pad) 70px; text-align: center; }
+.hbo-suggest-strip[hidden] { display: none; }
+.hbo-suggest-strip p { margin: 0; color: var(--hb-muted); font: 500 15px var(--hb-font); }
+.hbo-suggest-strip .secondary svg { width: 18px; height: 18px; }
+
+/* Barra inferior móvil: cinco pestañas */
+html body.abyss-noctra .noctra-mobile-link .noctra-mobile-icon svg { width: 24px; height: 24px; }
+
+/* ─── Administración ─── */
+html body.abyss-noctra #noctra-admin-dialog { width: min(1000px, calc(100vw - 32px)); max-width: none; max-height: 92dvh; padding: 0; background: #0f0f13; border-radius: 16px; overflow: hidden auto; }
+html body.abyss-noctra #noctra-admin-dialog .admin-shell-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 26px clamp(20px, 3vw, 32px) 8px; background: none; border: 0; }
+html body.abyss-noctra #noctra-admin-dialog .admin-shell-head h2 { margin: 4px 0 4px; font: 800 28px/1.1 var(--hb-font); letter-spacing: -.02em; }
+html body.abyss-noctra #noctra-admin-dialog .admin-shell-subtitle { margin: 0; color: var(--hb-muted); font: 400 14px var(--hb-font); }
+html body.abyss-noctra #noctra-admin-dialog .admin-nav { position: sticky; top: 0; z-index: 3; display: flex; gap: 8px; padding: 12px clamp(20px, 3vw, 32px); overflow-x: auto; scrollbar-width: none; background: #0f0f13; border: 0; border-bottom: 1px solid var(--hb-line); }
+html body.abyss-noctra #noctra-admin-dialog .admin-nav::-webkit-scrollbar { display: none; }
+html body.abyss-noctra #noctra-admin-dialog .admin-nav button { flex: none; min-height: 40px; padding: 0 20px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .1); color: #fff; font: 600 14px var(--hb-font); cursor: pointer; box-shadow: none; }
+html body.abyss-noctra #noctra-admin-dialog .admin-nav button:hover { background: rgba(255, 255, 255, .2); }
+html body.abyss-noctra #noctra-admin-dialog .admin-nav button[aria-pressed="true"] { background: #fff; color: #000; }
+html body.abyss-noctra #noctra-admin-dialog .admin-panel { margin: 0; padding: 24px clamp(20px, 3vw, 32px) 30px; background: none; border: 0; border-radius: 0; }
+html body.abyss-noctra #noctra-admin-dialog .admin-panel[hidden] { display: none; }
+html body.abyss-noctra #noctra-admin-dialog .admin-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+html body.abyss-noctra #noctra-admin-dialog .admin-panel-heading h3 { margin: 0 0 4px; font: 700 20px var(--hb-font); }
+html body.abyss-noctra #noctra-admin-dialog .admin-panel-heading p { margin: 0; color: var(--hb-muted); font: 400 14px/1.45 var(--hb-font); }
+html body.abyss-noctra #noctra-admin-dialog .admin-card, html body.abyss-noctra #noctra-admin-dialog .admin-user-create, html body.abyss-noctra #noctra-admin-dialog .admin-user-list { background: rgba(255, 255, 255, .05); border: 0; border-radius: 14px; padding: 18px; }
+html body.abyss-noctra #noctra-admin-dialog .admin-user-create, html body.abyss-noctra #noctra-admin-dialog .admin-user-list { margin-bottom: 16px; }
+html body.abyss-noctra #noctra-admin-dialog h4 { margin: 0 0 12px; font: 700 16px var(--hb-font); }
+html body.abyss-noctra #noctra-admin-dialog .admin-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border: 0; border-bottom: 1px solid var(--hb-line); background: none; }
+html body.abyss-noctra #noctra-admin-dialog .admin-row:last-child { border-bottom: 0; }
+html body.abyss-noctra #noctra-admin-dialog .admin-actions button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .12); color: #fff; font: 600 13px var(--hb-font); cursor: pointer; }
+html body.abyss-noctra #noctra-admin-dialog .admin-actions button:hover { background: #fff; color: #000; }
+html body.abyss-noctra #noctra-admin-dialog section { border-top: 0; }
+html body.abyss-noctra #noctra-admin-dialog .admin-note { color: var(--hb-muted); }
+html body.abyss-noctra #noctra-admin-dialog .admin-error { color: #ff8a94; }
+html body.abyss-noctra #noctra-admin-dialog .close { position: static; flex: none; }
+html body.abyss-noctra #noctra-admin-dialog .admin-card strong, html body.abyss-noctra #noctra-admin-dialog .admin-card b { color: #fff; }
+
+/* ─── Móvil: perfil, administración y diálogos como hojas inferiores ─── */
+@media (max-width: 700px) {
+  html body.abyss-noctra dialog:not(.hbo-fullpage):not(#player) { position: fixed; inset: auto 0 0 0; margin: 0; width: 100% !important; max-width: 100vw !important; max-height: 92dvh; border-radius: 18px 18px 0 0; }
+  html body.abyss-noctra dialog:not(.hbo-fullpage) .form-row { grid-template-columns: 1fr; }
+  html body.abyss-noctra #noctra-admin-dialog { max-height: 94dvh; }
+  html body.abyss-noctra #noctra-admin-dialog .admin-row { flex-wrap: wrap; }
+}
+html body.abyss-noctra .hbo-profile-actions .primary.hbo-logout { background: transparent; color: #ff8a94; box-shadow: inset 0 0 0 1.5px rgba(255, 138, 148, .5); }
+html body.abyss-noctra .hbo-profile-actions .primary.hbo-logout:hover { background: rgba(255, 138, 148, .14); transform: none; }
+.hbo-profile-stats { justify-self: stretch; }
+html body.abyss-noctra #noctra-admin-dialog .admin-card > strong:first-child, html body.abyss-noctra #noctra-admin-dialog [class*="stat"] strong, html body.abyss-noctra #noctra-admin-dialog .admin-card :is(strong, b, span):first-child { color: #fff; }
+html body.abyss-noctra .antoo-profile-avatar { background: linear-gradient(135deg, var(--hb-accent), var(--hb-accent-2)) !important; color: #fff; border: 0 !important; }
+html body.abyss-noctra dialog form { gap: 10px; }
+html body.abyss-noctra dialog select { border-radius: 8px; background-color: var(--hb-surface-2); }

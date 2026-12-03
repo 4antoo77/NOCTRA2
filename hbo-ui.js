@@ -26,6 +26,7 @@
     home: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-6.5 8 6.5v8.5a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>',
     film: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8 4.5v15M16 4.5v15M3.5 9.5H8M3.5 14.5H8M16 9.5h4.5M16 14.5h4.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
     list: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3S4 15.3 4 9.6A4.6 4.6 0 0 1 12 6.9 4.6 4.6 0 0 1 20 9.6c0 5.7-8 10.7-8 10.7z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>',
+    tv: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8 21h8M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
     refresh: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     prev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -477,6 +478,114 @@
     wait.observe(body, { childList: true });
   }
   detailDlg?.classList.add('hbo-fullpage');
+
+  /* ───────── Navegación: Inicio · Películas · Series · Mi lista ───────── */
+  const headerNav = $('#noctra-app > header nav');
+  const navLibrary = headerNav?.querySelector('[data-page="library"]');
+  let navSeries = null;
+  if (navLibrary) {
+    navLibrary.innerHTML = 'Películas<span id="count" hidden></span>';
+    navSeries = document.createElement('button');
+    navSeries.type = 'button';
+    navSeries.className = 'nav hbo-nav-series';
+    navSeries.dataset.page = 'library';
+    navSeries.textContent = 'Series';
+    navLibrary.after(navSeries);
+    navSeries.addEventListener('click', () => setTimeout(() => document.querySelector('.media-tabs [data-kind="series"]')?.click(), 0));
+  }
+  // Móvil: «Series» ocupa el lugar de «Actualizar» (que pasa al perfil).
+  const refreshBtn = $('#antoo-refresh');
+  let mobileSeries = null;
+  if (refreshBtn) {
+    mobileSeries = document.createElement('button');
+    mobileSeries.type = 'button';
+    mobileSeries.className = 'noctra-mobile-link hbo-mobile-series';
+    mobileSeries.innerHTML = '<span aria-hidden="true" class="noctra-mobile-icon">' + ICON.tv + '</span><span>Series</span>';
+    const libMobile = $('[data-mobile-page="library"]');
+    refreshBtn.replaceWith(mobileSeries);
+    if (libMobile) libMobile.after(mobileSeries);
+    mobileSeries.addEventListener('click', () => {
+      document.querySelector('header nav [data-page="library"]')?.click();
+      setTimeout(() => document.querySelector('.media-tabs [data-kind="series"]')?.click(), 0);
+    });
+  }
+  function syncNav() {
+    const home = body.classList.contains('antoo-home-page');
+    const seriesView = !home && window.noctraMediaCategory === 'series';
+    const listView = !home && headerNav?.querySelector('[data-page="list"]')?.classList.contains('active');
+    if (navLibrary && navSeries) {
+      const libActive = !home && !listView && !seriesView;
+      navLibrary.classList.toggle('active', libActive);
+      navSeries.classList.toggle('active', !home && !listView && seriesView);
+    }
+    if (mobileSeries) {
+      mobileSeries.classList.toggle('active', !home && !listView && seriesView);
+      const lib = $('[data-mobile-page="library"]');
+      if (lib && seriesView) { lib.classList.remove('active'); lib.removeAttribute('aria-current'); }
+    }
+    body.classList.toggle('hbo-view-list', Boolean(listView));
+    body.classList.toggle('hbo-view-series', Boolean(seriesView));
+  }
+  if (headerNav) new MutationObserver(syncNav).observe(headerNav, { attributes: true, subtree: true, attributeFilter: ['class'] });
+  new MutationObserver(syncNav).observe(body, { attributes: true, attributeFilter: ['class'] });
+  if (grid) new MutationObserver(syncNav).observe(grid, { childList: true });
+
+  /* Géneros: solo los que existen en la sección actual */
+  function syncGenres() {
+    const series = window.noctraMediaCategory === 'series';
+    const pool = catalog().filter(m => (series ? m.seriesName : !m.seriesName));
+    const present = new Set(pool.map(m => (m.genre || 'Otros').trim() || 'Otros'));
+    $$('#filters [data-genre]').forEach(c => {
+      const g = c.dataset.genre;
+      c.hidden = g !== 'Todas' && !present.has(g);
+    });
+    const f = $('#filters');
+    if (f) f.hidden = present.size < 2;
+  }
+  if (grid) new MutationObserver(syncGenres).observe(grid, { childList: true });
+
+  /* Perfil: acciones (en móvil es el único sitio de Salir y Administrar) */
+  function enhanceProfile(modal) {
+    if (!modal || modal.querySelector('.hbo-profile-actions')) return;
+    const user = cloud()?.user;
+    if (!user) return;
+    const head = modal.querySelector('.antoo-profile-head');
+    if (head) {
+      head.append(el('p', 'hbo-profile-role', user.role === 'admin' ? 'Administrador' : 'Miembro'));
+      const saved = catalog().filter(m => m.saved && !m.seriesName).length;
+      const going = progressList().length;
+      const stats = el('div', 'hbo-profile-stats');
+      stats.innerHTML = '<div><strong>' + saved + '</strong><span>En Mi lista</span></div><div><strong>' + going + '</strong><span>En progreso</span></div>';
+      head.append(stats);
+    }
+    const actions = el('div', 'hbo-profile-actions');
+    const add = (label, fn, cls) => { const b = el('button', cls || 'secondary', label); b.type = 'button'; b.addEventListener('click', fn); actions.append(b); };
+    if (user.role === 'admin') add('Administrar', () => { modal.close(); [...document.querySelectorAll('.noctra-userbar button')].find(b => /Administrar/i.test(b.textContent))?.click(); });
+    add('Sugerir un título', () => { modal.close(); $('#suggest-open')?.click(); });
+    add('Actualizar página', () => location.reload());
+    add('Cerrar sesión', () => cloud()?.logout?.(), 'primary hbo-logout');
+    modal.append(actions);
+  }
+  const bodyWatch = new MutationObserver(() => {
+    const modal = document.getElementById('antoo-profile-dialog');
+    if (!modal || modal.dataset.hboWatch) return;
+    modal.dataset.hboWatch = '1';
+    new MutationObserver(() => enhanceProfile(modal)).observe(modal, { childList: true });
+    enhanceProfile(modal);
+  });
+  bodyWatch.observe(body, { childList: true });
+
+  /* Invitación a sugerir títulos al final del inicio */
+  const strip = el('div', 'hbo-suggest-strip', '<p>¿No encuentras algo que quieres ver?</p>');
+  const stripBtn = el('button', 'secondary', ICON.plus + '<span>Sugerir un título</span>');
+  stripBtn.type = 'button';
+  stripBtn.addEventListener('click', () => $('#suggest-open')?.click());
+  strip.append(stripBtn);
+  rails.after(strip);
+  new MutationObserver(() => { strip.hidden = rails.hidden; }).observe(rails, { attributes: true, attributeFilter: ['hidden'] });
+  strip.hidden = true;
+
+  syncNav(); syncGenres();
 
   // Cierra el menú del buscador al pulsar fuera en móvil.
   document.addEventListener('pointerdown', e => {
