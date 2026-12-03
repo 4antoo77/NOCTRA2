@@ -6,7 +6,8 @@ import shutil
 import time
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+import shutil as _sh
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -16,6 +17,7 @@ from .config import Settings
 from .gdrive import Drive, DriveError
 from .jobs import JobManager
 from .store import Store
+from .util import safe_name, unique_path
 
 
 class NewJob(BaseModel):
@@ -134,6 +136,28 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         if not drive.status()["connected"]:
             raise HTTPException(409, "Primero conecta Google Drive.")
         return jobs.create(links, body.folder.strip() or "NubeDrive", body.password, body.remember, body.extract, body.keep_originals)
+
+    @app.post("/api/jobs/upload", dependencies=[Depends(auth)])
+    def upload_job(files: list[UploadFile] = File(...), folder: str = Form("NubeDrive"), password: str = Form(""),
+                   remember: bool = Form(True), extract: bool = Form(True), keep_originals: bool = Form(False)):
+        """Archivos que el usuario ya descargó en su PC (p. ej. MediaFire con protección anti-bots)."""
+        if not drive.status()["connected"]:
+            raise HTTPException(409, "Primero conecta Google Drive.")
+        if not files or len(files) > 200:
+            raise HTTPException(400, "Elige entre 1 y 200 archivos.")
+        names = [f.filename or "archivo" for f in files]
+        title = names[0] + (f"  (+{len(names) - 1} más)" if len(names) > 1 else "")
+        job, dl = jobs.create_local(title, folder.strip() or "NubeDrive", password, remember, extract, keep_originals)
+        try:
+            for f in files:
+                target = unique_path(dl, safe_name(f.filename or "archivo"))
+                with open(target, "wb") as out:
+                    _sh.copyfileobj(f.file, out, 1 << 20)
+        except OSError as e:
+            jobs.delete(job["id"])
+            raise HTTPException(507, f"No se pudo guardar el archivo (¿disco lleno?): {e}")
+        jobs.start(job["id"])
+        return jobs.get(job["id"])
 
     def _job_or_404(jid: str):
         j = jobs.get(jid)

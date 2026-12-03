@@ -18,7 +18,7 @@ from .gdrive import Drive, DriveError
 from .store import Store
 from .util import Cancel, Canceled, safe_name
 
-ACTIVE = {"queued", "resolving", "downloading", "extracting", "uploading"}
+ACTIVE = {"receiving", "queued", "resolving", "downloading", "extracting", "uploading"}
 FINAL = {"done", "error", "canceled"}
 
 
@@ -45,11 +45,12 @@ class JobManager:
             t.start()
 
     # ------------------------------------------------------------ API pública
-    def create(self, links: list[str], folder: str, password: str, remember: bool, extract: bool, keep_originals: bool) -> dict:
+    def create(self, links: list[str], folder: str, password: str, remember: bool, extract: bool, keep_originals: bool,
+               queue_now: bool = True) -> dict:
         jid = uuid.uuid4().hex[:10]
         job = {
-            "id": jid, "created": time.time(), "updated": time.time(), "status": "queued",
-            "message": "En cola", "links": links, "folder": folder, "extract": extract, "keep_originals": keep_originals,
+            "id": jid, "created": time.time(), "updated": time.time(), "status": "queued" if queue_now else "receiving",
+            "message": "En cola" if queue_now else "Recibiendo archivos…", "title": "", "links": links, "folder": folder, "extract": extract, "keep_originals": keep_originals,
             "remember": remember, "passwords_enc": [self.store.vault.encrypt(password)] if password else [],
             "done_urls": [], "files": [], "archives": [], "needs_password_for": None,
             "progress": {"stage": "", "label": "", "done": 0, "total": 0, "speed": 0}, "result": {},
@@ -58,8 +59,26 @@ class JobManager:
             self.jobs[jid] = job
             self.cancels[jid] = Cancel()
         self._persist(job, force=True)
-        self.q.put(jid)
+        if queue_now:
+            self.q.put(jid)
         return self.view(job)
+
+    def create_local(self, title: str, folder: str, password: str, remember: bool, extract: bool, keep_originals: bool) -> tuple[dict, Path]:
+        """Crea un trabajo para archivos subidos desde el navegador. Se encola con start() cuando ya están guardados."""
+        job = self.create([], folder, password, remember, extract, keep_originals, queue_now=False)
+        with self.lock:
+            self.jobs[job["id"]]["title"] = title
+        dl = self.cfg.work_dir / job["id"] / "descargas"
+        dl.mkdir(parents=True, exist_ok=True)
+        return job, dl
+
+    def start(self, jid: str):
+        with self.lock:
+            j = self.jobs.get(jid)
+            if not j:
+                return
+            self._set(j, "queued", "En cola")
+        self.q.put(jid)
 
     def view(self, job: dict) -> dict:
         with self.lock:
@@ -85,7 +104,7 @@ class JobManager:
             c = self.cancels.get(jid)
             if c:
                 c.set()
-            if j["status"] in ("needs_password", "queued"):
+            if j["status"] in ("needs_password", "queued", "receiving"):
                 self._set(j, "canceled", "Cancelado")
         return True
 

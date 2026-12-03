@@ -38,6 +38,7 @@ Sin Docker: `pip install -r nubedrive/requirements.txt`, instala `7zip` y `megat
 - Al terminar se borran los archivos temporales.
 
 ## Límites conocidos
+- **MediaFire** está detrás de Cloudflare, que le muestra un desafío «Just a moment…» a los programas que no son un navegador. El motor no intenta saltarse esa protección: descarga el archivo en tu navegador y súbelo con **«sube archivos que ya descargaste en tu PC»** (usa `http://localhost:8080`; por el túnel de Cloudflare el límite es ~100 MB por subida).
 - Mega limita la transferencia diaria por IP; si se agota, el trabajo falla con ese aviso. MediaFire con captcha o contraseña de descarga, Google Drive/Dropbox y enlaces con sesión no están soportados.
 - No hay carpetas anidadas en MediaFire más allá de 4 niveles ni más de 500 archivos por carpeta.
 - Los enlaces `.rar` con *recovery record* dañado o formatos no soportados por 7‑Zip fallarán con el mensaje de 7‑Zip.

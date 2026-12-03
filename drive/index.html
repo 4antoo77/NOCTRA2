@@ -32,7 +32,7 @@
 </head>
 <body><div class="wrap">
 <header class="top"><a class="brand" href="./"><span class="logo">N</span><span><strong>NubeDrive</strong><small>ANTOO · enlaces → Google Drive</small></span></a><div class="status"><span id="dot" class="dot"></span><span id="statusText">Comprobando motor…</span></div></header>
-<section class="hero"><div class="eyebrow">MediaFire · Mega · enlaces directos</div><h1>De un enlace a<br>tu Google Drive.</h1><p>Pega los enlaces, el motor los descarga, descomprime (ZIP, RAR, 7z, multi‑parte), prueba tus contraseñas guardadas y sube todo a tu Drive.</p></section>
+<section class="hero"><div class="eyebrow">MediaFire · Mega · enlaces directos</div><h1>De un enlace a<br>tu Google Drive.</h1><p>Pega los enlaces (o sube archivos de tu PC), el motor los descarga, descomprime (ZIP, RAR, 7z, multi‑parte), prueba tus contraseñas guardadas y sube todo a tu Drive.</p></section>
 
 <div class="stack">
 <section class="card" id="setup"><h2>Conexión</h2><p class="sub">El motor es el servidor que hace el trabajo pesado (ver README de <code>nubedrive/</code>).</p>
@@ -47,6 +47,7 @@
 
 <section class="card" id="newcard" hidden><h2>Nueva transferencia</h2><p class="sub">Uno o varios enlaces (uno por línea). Las partes de un mismo archivo (<code>.part1.rar</code>, <code>.7z.001</code>…) van juntas en el mismo envío.</p>
 <label for="links">Enlaces</label><textarea id="links" placeholder="https://www.mediafire.com/file/…&#10;https://mega.nz/file/…#…&#10;https://servidor.com/archivo.zip"></textarea>
+<label for="files">…o sube archivos que ya descargaste en tu PC <small style="color:var(--muted);font-weight:400">(útil con MediaFire, que bloquea a los programas)</small></label><input id="files" type="file" multiple>
 <div class="row"><div><label for="folder">Carpeta de destino en Drive</label><input id="folder" value="NubeDrive"></div><div><label for="password">Contraseña del archivo (opcional)</label><input id="password" type="password" autocomplete="new-password" placeholder="Si no la sabes, déjala vacía"></div></div>
 <label class="chk"><input id="remember" type="checkbox" checked> Recordar la contraseña si funciona</label>
 <label class="chk"><input id="extract" type="checkbox" checked> Descomprimir antes de subir</label>
@@ -111,9 +112,23 @@ $('driveConnect').onclick=async()=>{
 };
 $('driveDisconnect').onclick=async()=>{if(confirm('¿Desconectar Google Drive? Las transferencias nuevas dejarán de funcionar hasta volver a conectarlo.')){await api('/api/google/disconnect',{method:'POST'});refreshStatus()}};
 
+function uploadFiles(){
+  return new Promise((resolve,reject)=>{
+    const fd=new FormData();[...$('files').files].forEach(f=>fd.append('files',f));
+    fd.append('folder',$('folder').value);fd.append('password',$('password').value);fd.append('remember',$('remember').checked);
+    fd.append('extract',$('extract').checked);fd.append('keep_originals',$('keepOrig').checked);
+    const x=new XMLHttpRequest();x.open('POST',BASE+'/api/jobs/upload');x.setRequestHeader('X-Api-Key',KEY);
+    x.upload.onprogress=e=>{if(e.lengthComputable)$('output').textContent='Subiendo al motor… '+Math.round(e.loaded/e.total*100)+'% ('+fmt(e.loaded)+' de '+fmt(e.total)+')'};
+    x.onload=()=>{let d={};try{d=JSON.parse(x.responseText)}catch{}x.status>=200&&x.status<300?resolve(d):reject(new Error(d.detail||'Error '+x.status+(x.status===413?' (el archivo es demasiado grande para esta conexión; usa http://localhost:8080)':'')))};
+    x.onerror=()=>reject(new Error('No se pudo enviar el archivo al motor.'));x.send(fd);
+  });
+}
 $('submit').onclick=async()=>{
   const out=$('output');$('submit').disabled=true;out.className='output';out.textContent='';
   try{
+    if($('files').files.length){
+      const r=await uploadFiles();$('files').value='';$('password').value='';out.textContent='Archivos recibidos; agregado a la cola ('+r.id+').';loadJobs();return;
+    }
     const r=await api('/api/jobs',{method:'POST',body:JSON.stringify({links:$('links').value,folder:$('folder').value,password:$('password').value,
       remember:$('remember').checked,extract:$('extract').checked,keep_originals:$('keepOrig').checked})});
     $('links').value='';$('password').value='';out.textContent='Agregado a la cola ('+r.id+').';loadJobs();
@@ -123,6 +138,7 @@ $('submit').onclick=async()=>{
 // ---------- trabajos (se actualizan en sitio para no perder lo que escribes) ----------
 const cards=new Map(),lastStatus=new Map();
 function jobTitle(j){
+  if(j.title)return j.title;
   const first=(j.links[0]||'').split('?')[0];let n=first;
   try{const u=new URL(first);const seg=decodeURIComponent(u.pathname).split('/').filter(Boolean);
     n=u.hostname.includes('mediafire')&&seg.length>=3?seg[2]:u.hostname.includes('mega')?'Mega · '+u.hostname:(seg.pop()||u.hostname)}catch{}

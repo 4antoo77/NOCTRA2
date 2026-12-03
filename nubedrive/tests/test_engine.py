@@ -252,3 +252,28 @@ def test_requires_drive_connected(env):
     c, _, app = env
     app.state.store.set_secret("google_refresh", None)
     assert c.post("/api/jobs", json={"links": "https://example.com/a.zip"}).status_code == 409
+
+
+@needs7z
+def test_upload_from_browser_with_password(env, fixtures, tmp_path):
+    c, g, _ = env
+    srv = tmp_path / "srv"
+    with open(srv / "secreto.zip", "rb") as a, open(srv / "nota.txt", "rb") as b:
+        r = c.post("/api/jobs/upload", files=[("files", ("secreto.zip", a)), ("files", ("nota.txt", b))],
+                   data={"folder": "Subidos", "password": "", "remember": "true"})
+    assert r.status_code == 200, r.text
+    jid = r.json()["id"]
+    assert r.json()["title"].startswith("secreto.zip")
+    assert wait(c, jid, {"needs_password", "error", "done"})["status"] == "needs_password"
+    c.post(f"/api/jobs/{jid}/password", json={"password": "clave1"})
+    j = wait(c, jid, {"error", "done"})
+    assert j["status"] == "done", j
+    t = g.tree()
+    assert t["Subidos/nota.txt"] == b"suelto" and t["Subidos/secreto/a.txt"] == b"hola"
+
+
+def test_upload_requires_drive(env):
+    c, _, app = env
+    app.state.store.set_secret("google_refresh", None)
+    r = c.post("/api/jobs/upload", files=[("files", ("a.txt", b"x"))])
+    assert r.status_code == 409
