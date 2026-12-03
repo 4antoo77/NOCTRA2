@@ -626,3 +626,32 @@ body.noctra-tv #episodes-dialog .noctra-episode-edit:focus-visible{
  outline:2px solid #bda0f5;outline-offset:-2px;
  border-radius:12px;background:#b795f81d;
 }
+
+/* Cola de revisión: títulos sin coincidencia segura con sugerencias de un clic. */
+#admin-metadata-slot .noctra-meta-queue{display:grid;gap:12px;padding:14px;border-radius:15px;border:1px solid #ffd27a55;background:linear-gradient(135deg,#ffd27a18,#ffffff08)}
+#admin-metadata-slot .noctra-meta-queue[hidden]{display:none!important}
+#admin-metadata-slot .noctra-meta-queue-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#admin-metadata-slot .noctra-meta-queue-head strong{font-size:15px}
+#admin-metadata-slot .noctra-meta-queue-count{color:#ffd9a0;font-size:13px;font-weight:650;margin-right:auto}
+#admin-metadata-slot .noctra-meta-queue-list{display:grid;gap:12px;max-height:70vh;overflow-y:auto;padding-right:4px}
+#admin-metadata-slot .noctra-meta-queue-item{display:grid;gap:9px;padding:12px;border-radius:13px;background:#00000038;border:1px solid #ffffff22;transition:opacity .15s}
+#admin-metadata-slot .noctra-meta-queue-item.is-busy{opacity:.5;pointer-events:none}
+#admin-metadata-slot .noctra-meta-queue-item-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#admin-metadata-slot .noctra-meta-queue-name{display:grid;gap:3px;min-width:0;flex:1 1 220px}
+#admin-metadata-slot .noctra-meta-queue-name strong{font-size:14px;overflow-wrap:anywhere}
+#admin-metadata-slot .noctra-meta-queue-name small,#admin-metadata-slot .noctra-meta-queue-note{color:#bdbbc8;font-size:12px;overflow-wrap:anywhere}
+#admin-metadata-slot .noctra-meta-queue-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+#admin-metadata-slot .noctra-meta-queue-chips:empty{display:none}
+#admin-metadata-slot .noctra-meta-queue-chip{display:flex;align-items:center;gap:10px;text-align:left;min-width:0;background:#ffffff12;color:#fff;border:1px solid #ffffff29;border-radius:12px;padding:8px;cursor:pointer}
+#admin-metadata-slot .noctra-meta-queue-chip:hover,#admin-metadata-slot .noctra-meta-queue-chip:focus-visible{background:#ffffff23;border-color:#ffffff98}
+#admin-metadata-slot .noctra-meta-queue-chip>img{width:40px;height:58px;border-radius:6px;object-fit:cover;flex-shrink:0}
+#admin-metadata-slot .noctra-meta-queue-chip>span{display:grid;gap:4px;min-width:0}
+#admin-metadata-slot .noctra-meta-queue-chip strong{font-size:12px;overflow-wrap:anywhere}
+#admin-metadata-slot .noctra-meta-queue-chip small{font-size:11px;color:#bdbbc8}
+#admin-metadata-slot .noctra-meta-queue-search{display:flex;gap:8px}
+#admin-metadata-slot .noctra-meta-queue-search input{flex:1 1 auto;min-width:0}
+@media(max-width:650px){
+ #admin-metadata-slot .noctra-meta-queue-chips{grid-template-columns:1fr}
+ #admin-metadata-slot .noctra-meta-queue-search{flex-direction:column}
+}
+body.noctra-tv #admin-metadata-slot .noctra-meta-queue-name strong,body.noctra-tv #admin-metadata-slot .noctra-meta-queue-chip strong{font-size:18px}

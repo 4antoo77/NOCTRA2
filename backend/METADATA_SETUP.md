@@ -10,7 +10,11 @@
 
 El proceso se inicia al abrir ANTOO PELIS como administrador y después de **Publicar catálogo**. El Worker también continúa procesando hasta **5 títulos únicos cada 5 minutos** mediante un cron, incluso con el navegador cerrado. Si hay muchos archivos, completarlos todos puede llevar tiempo.
 
-**Seguridad y coincidencias:** Se usan títulos limpiados de los nombres de archivo, el año (si está presente), los títulos originales y las coincidencias exactas. Si hay varias versiones posibles o no se encuentra una coincidencia segura, la ficha queda marcada como **Por revisar**. Nunca se asignan metadatos arbitrarios para completar el 100 %.
+**Cómo detecta los títulos:**
+- Limpia el nombre del archivo o la carpeta: quita calidad, códecs, idioma, grupos de release, corchetes y temporadas (`The.Matrix.1999.1080p.BluRay.x264-YIFY` → *The Matrix*, 1999). Sabe distinguir un año del título (*Blade Runner 2049*, *Wonder Woman 1984*) y usa la carpeta si el archivo se llama `video.mkv`.
+- Busca en TMDB en español e inglés, con y sin año, y prueba variantes (sin subtítulo, título alternativo entre paréntesis).
+- Compara de forma difusa (guiones, mayúsculas, acentos, `II` = `2`, `y` = `and`, `Spiderman` = `Spider-Man`) pero nunca confunde secuelas (*Toy Story 2* ≠ *Toy Story 3*) ni acepta un año que no cuadra.
+- Si hay dos fichas igual de probables (por ejemplo *Dune* sin año), **no adivina**: lo envía a la cola de revisión.
 
 ## Única configuración necesaria
 
@@ -29,14 +33,18 @@ npx wrangler deploy
 
 No hay que ejecutar migraciones D1 separadas: el Worker crea automáticamente la tabla de seguimiento `metadata_match` al iniciar el proceso.
 
-## Cómo revisar un resultado incorrecto o ausente
+## Cola de revisión: ya no hay que buscar qué falta
 
-1. Entra en ANTOO PELIS con la cuenta administradora.
-2. Abre **Administrar → Metadatos de películas y series**. Verás un resumen: completados, pendientes y por revisar.
-3. Puedes marcar **Mostrar solo títulos que necesitan revisión** o buscar un título concreto en la lista.
-4. Si hay una coincidencia incorrecta, pulsa **Buscar y elegir** para seleccionar la ficha correcta de TMDB, o edita manualmente.
-5. Pulsa **Guardar ficha**. La elección se marca como manual y el procesamiento automático no la sobrescribe.
-6. Si lo deseas, **Volver a buscar este título** libera la elección para reintentar el proceso.
+1. Entra con la cuenta administradora y abre **Administrar → Metadatos de películas y series**.
+2. Arriba aparece **Títulos por revisar**: todos los títulos sin coincidencia segura, con el nombre detectado y las **mejores sugerencias de TMDB** (portada, año y % de parecido).
+3. **Un clic en la ficha correcta** la guarda para todos los usuarios (queda como manual y no se sobrescribe).
+4. Si ninguna sugerencia es la correcta, escribe otro nombre (o pega un enlace de TMDB) en el buscador de esa misma tarjeta.
+5. **No está en TMDB** (videos caseros, contenido propio) lo quita de la lista sin tocarlo.
+6. **Reintentar todos** vuelve a buscar automáticamente todos los pendientes.
+
+Al actualizar el Worker, los títulos que estaban «Por revisar» con el detector anterior se vuelven a evaluar solos con el nuevo.
+
+También puedes usar el selector de abajo para corregir cualquier título (incluso uno ya completado): **Buscar y elegir**, o editar manualmente y pulsar **Guardar ficha**. **Volver a buscar este título** libera la elección para reintentar el proceso automático.
 
 Al sincronizar Google Drive o republicar el catálogo, se mantienen los metadatos ya aplicados y las elecciones manuales. Las películas siguen reproduciéndose mediante Movi Player, sin alterar el contenido de Drive.
 

@@ -1,5 +1,6 @@
 // NOCTRA2 API — Cloudflare Worker + D1. Configura BOOTSTRAP_SECRET (una sola vez)
 // y STREAM_SIGNING_KEY como secretos; nunca publiques tokens de Google en GitHub.
+import {parseMediaName,normTitle,rankCandidates,decideMatch,topSuggestions} from './titles.js';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const now = () => Math.floor(Date.now() / 1000);
@@ -206,7 +207,7 @@ if(v.avatarUrl!==undefined){if(typeof v.avatarUrl!=='string'||v.avatarUrl.length
 const itemId=(u)=>{const m=/\/file\/d\/([A-Za-z0-9_-]{10,})/.exec(u);const o=/[?&]id=([A-Za-z0-9_-]{10,})/.exec(u);return m?.[1]||o?.[1]||'';};
 function validateMovie(x){if(!x ||typeof x.title!=='string'||x.title.length<1||x.title.length>150)return null;const f=x.fileId||x.file_id||itemId(x.drive||'');if(!/^[a-zA-Z0-9_-]{10,150}$/.test(f))return null;const obj={id:'gdrive-'+f,title:x.title.trim(),genre:String(x.genre||'Otros').slice(0,50),year:String(x.year||'').slice(0,8),description:String(x.description||'').slice(0,750),poster:String(x.poster||'').slice(0,1000),fileId:f,seriesName:String(x.seriesName||x.series_name||'').slice(0,180),path:String(x.path||'').slice(0,500),height:Number(x.height)||0,size:Number(x.size)||0};if(obj.poster&&!/^https:\/\//i.test(obj.poster))obj.poster='';return obj;}
 const metadataKey=m=>m.seriesName?'tv:'+m.seriesName.toLocaleLowerCase('es').trim():'movie:'+m.fileId;
-const METADATA_MATCH_VERSION=3;
+const METADATA_MATCH_VERSION=4;
 // Review items found by an older matcher can automatically be retried once
 // after an improved matching algorithm is deployed.
 function staleMetadataReview(row){
@@ -303,50 +304,14 @@ async function searchMetadata(req,env){
       rating:Math.round((Number(info.vote_average)||0)*10)/10,type
     }]});
   }
-  // Search both Spanish-localized and international names. TMDB often lacks
-  // Spanish search aliases for a movie that is available under its original name.
-  const queries=[{query:raw,language:'es-ES'},{query:raw,language:'en-US'}];
-  const requests=await Promise.all(queries.map(async opts=>{
-    try{return await tmdbGet(env,'search/'+type,{...opts,include_adult:'false',page:1});}
-    catch{return null;}
-  }));
-  const error=requests.find(x=>x instanceof Response);
-  if(requests.every(x=>!x||x instanceof Response))return error||fail('TMDB no respondió.',502);
-  // For difficult names, search the cleaned filename or main phrase;
-  // results always require the administrator to choose the correct record.
-  if(requests.every(x=>!x||x instanceof Response||!(x.results||[]).length)){
-    const parsed=metadataQuery(raw),alternates=[parsed.name];
-    const words=parsed.name.split(' ');
-    if(words.length>2)alternates.push(words.slice(0,Math.min(3,words.length-1)).join(' '));
-    for(const term of [...new Set(alternates)]){
-      if(!term||term===raw||term.length<3)continue;
-      const r=await tmdbGet(env,'search/'+type,{query:term,language:'es-ES',include_adult:'false'});
-      if(r&&!(r instanceof Response)&&r.results?.length){requests.push(r);break;}
-    }
-  }
-  const byId=new Map();
-  for(const result of requests){
-    if(!result||result instanceof Response)continue;
-    for(const x of result.results||[]){
-      if(x.adult||!Number.isSafeInteger(Number(x.id)))continue;
-      const prev=byId.get(x.id);
-      if(!prev||(prev.overview?.length||0)<(x.overview?.length||0))byId.set(x.id,x);
-    }
-  }
-  const norm=metadataNorm(raw);
-  const ordered=[...byId.values()].sort((a,b)=>{
-    const score=x=>{
-      const title=type==='tv'?x.name:x.title;
-      const original=type==='tv'?x.original_name:x.original_title;
-      return (metadataNorm(title)===norm||metadataNorm(original)===norm?1000:0)+Math.min(100,Number(x.popularity)||0);
-    };
-    return score(b)-score(a);
-  }).slice(0,24);
-  return json({results:ordered.map(x=>({
-    id:x.id,title:(type==='tv'?x.name:x.title)||'',
-    year:((type==='tv'?x.first_air_date:x.release_date)||'').slice(0,4),
-    description:x.overview||'',poster:safeTmdbImage(x.poster_path),
-    rating:Math.round((Number(x.vote_average)||0)*10)/10,type
+  // Misma detección que el barrido automático: nombre limpio, varias consultas y puntuación difusa.
+  const parsed=parseMediaName(raw,{series:type==='tv'});
+  const found=await tmdbCandidates(env,type,parsed,{exhaustive:true});
+  if(found instanceof Response)return found;
+  return json({parsed:{name:parsed.name,year:parsed.year},results:found.ranked.slice(0,24).map(c=>({
+    id:c.id,title:(type==='tv'?c.item.name:c.item.title)||'',
+    year:c.release,description:c.item.overview||'',poster:safeTmdbImage(c.item.poster_path),
+    rating:Math.round((Number(c.item.vote_average)||0)*10)/10,type,match:Math.round(Math.min(1,Math.max(0,c.sim))*100)
   }))});
 }
 async function metadataDetails(req,env){
@@ -365,62 +330,52 @@ async function metadataDetails(req,env){
   }});
 }
 // Backfill TMDB metadata in small durable batches, without per-movie admin clicks.
-function metadataQuery(title){
-  const source=String(title||'');
-  const yearMatch=source.match(/(?:^|[^\d])((?:19|20)\d{2})(?=[^\d]|$)/);
-  const year=yearMatch?yearMatch[1]:'';
-  let clean=source.replace(/\.(mkv|mp4|avi|mov|webm|m4v|ts)$/i,'')
-    .replace(/[\[\(](?!\s*(?:19|20)\d{2}\s*[\]\)])[^\]\)]*[\]\)]/g,' ')
-    .replace(/\b((?:19|20)\d{2}|2160p|1080p|720p|480p|web.?dl|webrip|bluray|brrip|dvdrip|hdr|x264|x265|h264|hevc|aac|dts|dual|latino|castellano|subtitulado|espanol|español|yify)\b/gi,' ')
-    .replace(/[._]/g,' ')
-    // Some video filenames end with a language marker, e.g. "(2026) L".
-    .replace(/\s+[A-Z](?:\s*)$/,'')
-    .replace(/[^\p{L}\p{N}]+/gu,' ').replace(/\s+/g,' ').trim();
-  return {name:clean||source.trim(),year};
-}
-function metadataNorm(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
 const METADATA_TV_ALIASES=new Map([
   ['invencible',['invincible']],
   ['invincible',['invencible']]
 ]);
-function metadataTitleNames(source,type){
-  const norm=metadataNorm(source);
-  const aliases=type==='tv'?(METADATA_TV_ALIASES.get(norm)||[]):[];
-  return new Set([norm,...aliases.map(metadataNorm)].filter(Boolean));
-}
-
-function metadataYear(x,type){return String((type==='tv'?x.first_air_date:x.release_date)||'').slice(0,4);}
-function metadataMatch(source,year,type,results){
-  const acceptedNames=metadataTitleNames(source,type);
-  const norm=metadataNorm(source);
-  if(norm.length<3)return null;
-  const scored=new Map();
-  for(const x of results){
-    if(x.adult||!Number.isSafeInteger(Number(x.id)))continue;
-    const titles=type==='tv'?[x.name||'',x.original_name||'']:[x.title||'',x.original_title||''];
-    const names=titles.map(metadataNorm).filter(Boolean);
-    const release=metadataYear(x,type);
-    // The filename year is a strong disambiguator.
-    if(year&&release&&Math.abs(Number(year)-Number(release))>1)continue;
-    let confidence=0;
-    if(names.some(name=>acceptedNames.has(name)))confidence=100;
-    else if(names.some(n=>n.split(' ').sort().join(' ')===norm.split(' ').sort().join(' ')))confidence=94;
-    // Localized files can include an extra translated subtitle after the official
-    // title. Accept a clear prefix ONLY when the release year matches exactly.
-    else if(year&&release===year&&names.some(n=>n.length>=8&&
-      ((norm.startsWith(n+' ')&&norm.length-n.length>=4)||
-       (n.startsWith(norm+' ')&&n.length-norm.length>=4))))confidence=88;
-    if(confidence<88)continue;
-    const score=confidence+(year&&release===year?30:0);
-    const old=scored.get(x.id);if(!old||old.score<score)scored.set(x.id,{item:x,score});
+// Busca en TMDB con varias variantes del nombre y en español + inglés a la vez.
+// Devuelve los candidatos ordenados y, si es seguro, la decisión de coincidencia.
+async function tmdbCandidates(env,type,parsed,{exhaustive=false}={}){
+  const pool=new Map();let ok=0,failed=0,firstRelevantId=null,lastError=null;
+  const yearKey=type==='tv'?'first_air_date_year':'year';
+  const run=async(query,language,extra={})=>{
+    const r=await tmdbGet(env,'search/'+type,{query,language,include_adult:'false',page:1,...extra});
+    if(r instanceof Response){failed++;lastError=r;return null;}
+    ok++;
+    for(const x of r.results||[]){
+      if(x.adult||!Number.isSafeInteger(Number(x.id)))continue;
+      const names=[type==='tv'?x.name:x.title,type==='tv'?x.original_name:x.original_title];
+      const e=pool.get(x.id);
+      if(!e)pool.set(x.id,{item:x,names,lang:language});
+      else{e.names.push(...names);if(language==='es-ES'&&e.lang!=='es-ES'){e.item=x;e.lang=language;}}
+    }
+    return r;
+  };
+  if(type==='tv'){
+    for(const alias of METADATA_TV_ALIASES.get(normTitle(parsed.name))||[]){
+      if(!parsed.queries.some(q=>q.norm===normTitle(alias)))parsed.queries.push({q:alias,norm:normTitle(alias),weight:1});
+    }
   }
-  const sorted=[...scored.values()].sort((a,b)=>b.score-a.score);
-  if(!sorted.length)return null;
-  // If multiple different movies are equally plausible, leave for review.
-  if(sorted.length>1&&sorted[0].score-sorted[1].score<8)return null;
-  return sorted[0].item;
+  const evaluate=()=>{
+    const ranked=rankCandidates(parsed,type,[...pool.values()]);
+    return {ranked,decision:decideMatch(parsed,ranked,{yearFiltered:!!parsed.year,firstRelevantId})};
+  };
+  const q0=parsed.queries[0].q;
+  if(parsed.year){
+    const [es]=await Promise.all([run(q0,'es-ES',{[yearKey]:parsed.year}),run(q0,'en-US',{[yearKey]:parsed.year}),run(q0,'es-ES')]);
+    firstRelevantId=es?.results?.[0]?.id??null;
+  }else await Promise.all([run(q0,'es-ES'),run(q0,'en-US')]);
+  let result=evaluate();
+  if(exhaustive||!result.decision.match){
+    // Variantes: sin subtítulo, título alternativo entre paréntesis, con el año como parte del nombre…
+    const extras=parsed.queries.slice(1,exhaustive?4:3);
+    for(const q of extras)await Promise.all([run(q.q,'es-ES'),run(q.q,'en-US')]);
+    if(extras.length)result=evaluate();
+  }
+  if(!ok)return lastError||fail('TMDB no respondió.',502);
+  return {...result,calls:ok+failed};
 }
-
 function metadataPayloadFromTmdb(r,type){
   const name=type==='tv'?r.name:r.title;
   return {
@@ -437,7 +392,7 @@ function metadataTargets(rows){
   const map=new Map();
   for(const x of rows){
     const key=metadataKey(x);
-    if(!map.has(key))map.set(key,{key,type:x.seriesName?'tv':'movie',name:x.seriesName||x.title,year:x.year||'',fileId:x.fileId,seriesName:x.seriesName});
+    if(!map.has(key))map.set(key,{key,type:x.seriesName?'tv':'movie',name:x.seriesName||x.title,year:x.year||'',path:x.path||'',fileId:x.fileId,seriesName:x.seriesName});
   }
   return [...map.values()];
 }
@@ -451,9 +406,9 @@ async function metadataApply(db,target,payload){
 }
 async function metadataStatus(db,env){
   await metadataTable(db);
-  const all=(await db.prepare('SELECT file_id AS fileId,series_name AS seriesName,title,year FROM catalog').all()).results||[];
+  const all=(await db.prepare('SELECT file_id AS fileId,series_name AS seriesName,title,year,path FROM catalog').all()).results||[];
   const statuses=await metadataRows(db),targets=metadataTargets(all);
-  const counts={total:targets.length,completed:0,manual:0,review:0,pending:0,working:0};
+  const counts={total:targets.length,completed:0,manual:0,skipped:0,review:0,pending:0,working:0};
   const metadataMap=new Map(statuses.map(x=>[x.item_key,x]));
   const currentTs=now();
   for(const item of targets){
@@ -461,6 +416,7 @@ async function metadataStatus(db,env){
     if(!m){counts.pending++;continue;}
     if(m.status==='auto')counts.completed++;
     else if(m.status==='manual')counts.manual++;
+    else if(m.status==='skipped')counts.skipped++;
     else if(m.status==='review'&&!staleMetadataReview(m))counts.review++;
     else if(staleMetadataReview(m))counts.pending++;
     else if((m.status==='retry'&&m.checked_at<currentTs-600)||(m.status==='working'&&m.checked_at<currentTs-240))counts.pending++;
@@ -483,10 +439,18 @@ async function metadataStatus(db,env){
   }
   return {configured:!!env.TMDB_READ_ACCESS_TOKEN,...counts,backgroundsPending,episodesPending};
 }
+// Resumen compacto de un candidato de TMDB para mostrarlo en la cola de revisión.
+function metadataSuggestion(c,type){
+  return {
+    id:c.id,title:String((type==='tv'?c.item.name:c.item.title)||'').slice(0,150),year:c.release||'',
+    poster:safeTmdbImage(c.item.poster_path),sim:Math.round(Math.min(1,Math.max(0,c.sim))*100),
+    description:String(c.item.overview||'').slice(0,160)
+  };
+}
 async function metadataSweep(db,env,limit=5){
   if(!env.TMDB_READ_ACCESS_TOKEN)return {configured:false,processed:0,...await metadataStatus(db,env)};
   await metadataTable(db);
-  const all=(await db.prepare('SELECT file_id AS fileId,series_name AS seriesName,title,year FROM catalog ORDER BY updated_at DESC').all()).results||[];
+  const all=(await db.prepare('SELECT file_id AS fileId,series_name AS seriesName,title,year,path FROM catalog ORDER BY updated_at DESC').all()).results||[];
   const statuses=new Map((await metadataRows(db)).map(x=>[x.item_key,x]));
   const pending=metadataTargets(all).filter(item=>{
     const row=statuses.get(item.key);
@@ -503,42 +467,22 @@ async function metadataSweep(db,env,limit=5){
     if(!claimed.meta?.changes)continue;
     let state='review',payload={},tmdbId=null;
     try{
-      const query=metadataQuery(item.name);
-      const titleAliases=item.type==='tv'?(METADATA_TV_ALIASES.get(metadataNorm(query.name))||[]):[];
-      const searchTerms=[
-        {query:query.name,language:'es-ES'},
-        {query:query.name,language:'en-US'},
-        ...titleAliases.map(name=>({query:name,language:'en-US'}))
-      ];
-      const searches=await Promise.all(searchTerms.map(params=>
-        tmdbGet(env,'search/'+item.type,{...params,include_adult:'false',page:1})
-      ));
-      const successfulSearches=searches.filter(search=>!(search instanceof Response));
-      if(!successfulSearches.length)throw Error('TMDB unavailable');
-      const searchResults=successfulSearches.flatMap(search=>search.results||[]);
-      let result=metadataMatch(query.name,item.year||query.year,item.type,searchResults.slice(0,80));
-      // If the localized title with its subtitle fails, try its main name.
-      // Avoid guessing: each candidate still needs an exact-title or
-      // matching-year unambiguous name check.
-      if(!result && query.name.split(' ').length>=3){
-        const words=query.name.split(' ');
-        const shorter=words.slice(0,words.length-2).join(' ');
-        if(shorter.length>=8){
-          const fallbackSearches=await Promise.all(['es-ES','en-US'].map(language=>
-            tmdbGet(env,'search/'+item.type,{query:shorter,language,include_adult:'false',page:1})
-          ));
-          const fallbackResults=fallbackSearches
-            .filter(search=>!(search instanceof Response))
-            .flatMap(search=>search.results||[]);
-          if(fallbackResults.length){
-            result=metadataMatch(query.name,item.year||query.year,item.type,[...searchResults,...fallbackResults].slice(0,100));
-          }
-        }
-      }
+      const parsed=parseMediaName(item.name,{series:item.type==='tv',path:item.path});
+      // El año del nombre manda; el del catálogo solo se usa si el nombre no trae ninguno.
+      if(!parsed.year&&/^(?:19|20)\d{2}$/.test(String(item.year||'')))parsed.year=String(item.year);
+      const found=await tmdbCandidates(env,item.type,parsed);
+      if(found instanceof Response)throw Error('TMDB unavailable');
+      const result=found.decision.match;
       if(result){
         const data=await tmdbGet(env,item.type+'/'+result.id);
         if(data instanceof Response)throw Error('TMDB details unavailable');
         payload=metadataPayloadFromTmdb(data,item.type);tmdbId=data.id;
+        // TMDB a veces no tiene sinopsis en español: se completa con la versión internacional.
+        if(!payload.description){
+          const intl=await tmdbGet(env,item.type+'/'+result.id,{language:'en-US'});
+          if(!(intl instanceof Response))payload.description=String(intl.overview||'').slice(0,750);
+        }
+        payload.matchedBy=found.decision.reason;
         // Respect meaningful pre-existing editorial data. Automatic matching
         // fills missing fields; it doesn't silently replace custom artwork.
         const old=item.type==='tv'
@@ -553,14 +497,81 @@ async function metadataSweep(db,env,limit=5){
         }
         await metadataApply(db,item,payload);
         state='auto';completed++;
-      }else{review++;}
+      }else{
+        // Sin coincidencia segura: se guardan los mejores candidatos para elegir con un clic.
+        const suggestions=topSuggestions(found.ranked,5).map(c=>metadataSuggestion({...c,id:c.id,item:c.item},item.type));
+        payload={matchRev:METADATA_MATCH_VERSION,query:parsed.name,year:parsed.year,suggestions};
+        review++;
+      }
     }catch{state='retry';errors++;}
-    if(state==='review')payload={matchRev:METADATA_MATCH_VERSION};
     await db.prepare('UPDATE metadata_match SET status=?,tmdb_id=?,payload_json=?,checked_at=? WHERE item_key=? AND status=?')
       .bind(state,tmdbId,JSON.stringify(payload),now(),item.key,'working').run();
     processed++;
   }
   return {...await metadataStatus(db,env),processed,matched:completed,needsReview:review,errors};
+}
+// Cola de revisión: todos los títulos sin coincidencia segura, con sugerencias listas para aceptar.
+async function metadataReviewList(db){
+  await metadataTable(db);
+  const [all,rows]=await Promise.all([
+    db.prepare('SELECT file_id AS fileId,series_name AS seriesName,title,year,path FROM catalog ORDER BY title').all().then(r=>r.results||[]),
+    metadataRows(db)
+  ]);
+  const byKey=new Map(rows.map(x=>[x.item_key,x]));
+  const counts=new Map();
+  for(const x of all)counts.set(metadataKey(x),(counts.get(metadataKey(x))||0)+1);
+  const items=[];let searching=0;
+  for(const t of metadataTargets(all)){
+    const row=byKey.get(t.key);
+    if(!row||['working','retry'].includes(row.status)||staleMetadataReview(row)){searching++;continue;}
+    if(row.status!=='review')continue;
+    let payload={};try{payload=JSON.parse(row.payload_json||'{}');}catch{}
+    const parsed=parseMediaName(t.name,{series:t.type==='tv',path:t.path});
+    items.push({
+      key:t.key,type:t.type,name:t.name,seriesName:t.seriesName||'',
+      detected:parsed.display,query:payload.query||parsed.name,year:payload.year||parsed.year||'',
+      files:counts.get(t.key)||1,path:t.path||'',
+      suggestions:Array.isArray(payload.suggestions)?payload.suggestions.slice(0,5):[]
+    });
+  }
+  items.sort((a,b)=>(b.suggestions[0]?.sim||0)-(a.suggestions[0]?.sim||0)||a.name.localeCompare(b.name,'es'));
+  return json({items,searching});
+}
+// Acepta una ficha de TMDB para un título (un clic desde la cola de revisión o desde la búsqueda).
+async function metadataAccept(db,env,req){
+  const x=await input(req),itemKey=String(x.key||''),tmdbId=Number(x.tmdbId);
+  if(!/^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/.test(itemKey))return fail('Selecciona una película o serie válida.',400);
+  if(!Number.isSafeInteger(tmdbId)||tmdbId<=0)return fail('Ficha de TMDB inválida.',400);
+  await metadataTable(db);
+  const isTv=itemKey.startsWith('tv:');
+  const found=isTv
+    ?await db.prepare('SELECT title,series_name AS seriesName,file_id AS fileId FROM catalog WHERE LOWER(TRIM(series_name))=LOWER(TRIM(?)) LIMIT 1').bind(String(x.seriesName||itemKey.slice(3))).first()
+    :await db.prepare("SELECT title,series_name AS seriesName,file_id AS fileId FROM catalog WHERE file_id=? AND series_name='' LIMIT 1").bind(itemKey.slice(6)).first();
+  if(!found||metadataKey(found)!==itemKey)return fail('La película o serie ya no existe.',404);
+  const type=isTv?'tv':'movie';
+  const data=await tmdbGet(env,type+'/'+tmdbId);
+  if(data instanceof Response)return data;
+  const payload=metadataPayloadFromTmdb(data,type);
+  if(!payload.description){
+    const intl=await tmdbGet(env,type+'/'+tmdbId,{language:'en-US'});
+    if(!(intl instanceof Response))payload.description=String(intl.overview||'').slice(0,750);
+  }
+  payload.matchedBy='manual';
+  await metadataApply(db,{type,fileId:found.fileId,seriesName:found.seriesName,name:found.title},payload);
+  await db.prepare(
+    "INSERT INTO metadata_match(item_key,status,tmdb_id,payload_json,checked_at) VALUES(?,'manual',?,?,?) ON CONFLICT(item_key) DO UPDATE SET status='manual',tmdb_id=excluded.tmdb_id,payload_json=excluded.payload_json,checked_at=excluded.checked_at"
+  ).bind(itemKey,tmdbId,JSON.stringify(payload),now()).run();
+  return json({ok:true,title:payload.title});
+}
+// Marca un título como "sin ficha en TMDB" (videos caseros, contenido propio): sale de la cola de revisión.
+async function metadataDismiss(db,req){
+  const x=await input(req),itemKey=String(x.key||'');
+  if(!/^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/.test(itemKey))return fail('Elemento no válido.',400);
+  await metadataTable(db);
+  await db.prepare(
+    "INSERT INTO metadata_match(item_key,status,tmdb_id,payload_json,checked_at) VALUES(?,'skipped',NULL,'{}',?) ON CONFLICT(item_key) DO UPDATE SET status='skipped',tmdb_id=NULL,payload_json='{}',checked_at=excluded.checked_at"
+  ).bind(itemKey,now()).run();
+  return json({ok:true});
 }
 async function metadataSaveManual(db,req){
   const x=await input(req),itemKey=String(x.key||'');
@@ -701,8 +712,10 @@ async function refreshBackdropMetadata(db,env,limit=3){
 }
 async function metadataRetry(db,req){
   const body=await input(req),key=String(body.key||'');
-  if(!/^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/.test(key))return fail('Elemento no válido.',400);
   await metadataTable(db);
+  // Reintentar todos los títulos pendientes de revisión (no toca fichas aceptadas ni manuales).
+  if(body.all===true){await db.prepare("DELETE FROM metadata_match WHERE status IN ('review','skipped')").run();return json({ok:true});}
+  if(!/^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/.test(key))return fail('Elemento no válido.',400);
   await db.prepare('DELETE FROM metadata_match WHERE item_key=?').bind(key).run();
   return json({ok:true});
 }
@@ -753,7 +766,7 @@ async function playMedia(req,env,db,id,url){
   outgoing.set('Content-Disposition','inline');
   return new Response(req.method==='HEAD'?null:upstream.body,{status:upstream.status,headers:outgoing});
 }
-export {loginPassValid,passValid,userValid,timingSafeEqualStr,cors,saveCatalog,metadataStatus,metadataKey,getDriveAccessToken};
+export {loginPassValid,passValid,userValid,timingSafeEqualStr,cors,saveCatalog,metadataStatus,metadataKey,getDriveAccessToken,metadataSweep,metadataReviewList};
 export default {async fetch(request,env,ctx){
   const url=new URL(request.url), path=url.pathname;
   if(request.method==='OPTIONS'){if(!checkOrigin(request,env))return fail('Origen no autorizado',403);return new Response(null,{status:204,headers:cors(request,env)});}
@@ -802,6 +815,15 @@ export default {async fetch(request,env,ctx){
       }
       else if(path==='/api/admin/metadata/episode' && request.method==='PATCH')response=await saveEpisodeMetadata(env.DB,request);
       else if(path==='/api/admin/metadata/retry' && request.method==='POST')response=await metadataRetry(env.DB,request);
+      else if(path==='/api/admin/metadata/review' && request.method==='GET')response=await metadataReviewList(env.DB);
+      else if(path==='/api/admin/metadata/accept' && request.method==='POST'){
+        response=await metadataAccept(env.DB,env,request);
+        if(response.ok&&env.TMDB_READ_ACCESS_TOKEN)ctx.waitUntil((async()=>{
+          await syncEpisodeMetadata(env.DB,env,1);
+          await refreshBackdropMetadata(env.DB,env,1);
+        })().catch(e=>console.error('Episode metadata after accept:',e)));
+      }
+      else if(path==='/api/admin/metadata/dismiss' && request.method==='POST')response=await metadataDismiss(env.DB,request);
       else if(path==='/api/admin/catalog' && request.method==='PUT'){
         response=await saveCatalog(env.DB,request);
         if(response.ok&&env.TMDB_READ_ACCESS_TOKEN)ctx.waitUntil((async()=>{
