@@ -1,0 +1,10 @@
+# Ejecutar desde la raíz del repo:  docker compose -f nubedrive/docker-compose.yml --env-file nubedrive/.env up -d --build
+services:
+  nubedrive:
+    build: { context: .., dockerfile: nubedrive/Dockerfile }
+    restart: unless-stopped
+    env_file: .env
+    ports: ["8080:8080"]
+    volumes: ["nubedrive-data:/data"]
+volumes:
+  nubedrive-data:

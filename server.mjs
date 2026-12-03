@@ -24,7 +24,7 @@ const MIME_TYPES = {
   '.wasm': 'application/wasm'
 };
 
-const BLOCKED_PREFIXES = ['/backend/', '/scripts/', '/tests/', '/.git/', '/.playwright-cli/', '/node_modules/'];
+const BLOCKED_PREFIXES = ['/backend/', '/nubedrive/', '/scripts/', '/tests/', '/.git/', '/.playwright-cli/', '/node_modules/'];
 const BLOCKED_FILES = new Set(['/package.json', '/package-lock.json', '/server.mjs']);
 
 function safePath(urlPathname) {

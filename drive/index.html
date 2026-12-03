@@ -1,36 +1,200 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0d12"><meta name="robots" content="noindex,nofollow"><meta name="description" content="Panel de transferencias personales de NubeDrive.">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0d12"><meta name="robots" content="noindex,nofollow"><meta name="description" content="Descarga enlaces de MediaFire, Mega o directos, descomprímelos y súbelos a tu Google Drive.">
 <title>NubeDrive — ANTOO</title>
 <style>
 :root{color-scheme:dark;--bg:#0b0d12;--panel:#15161e;--line:#2b2c38;--text:#f4f3f8;--muted:#a09eaa;--purple:#7959ed;--violet:#9b72ff;--green:#52d29a;--red:#ff626d;--amber:#f6c453}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 15% -12%,#26204a,transparent 36%),var(--bg);color:var(--text);font:15px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}button,input,textarea{font:inherit}.wrap{max-width:1160px;margin:auto;padding:28px 24px 70px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding-bottom:20px}.brand{display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none}.logo{width:42px;height:42px;display:grid;place-items:center;border-radius:13px;background:linear-gradient(145deg,#693de1,#a35dff);font-size:22px;font-weight:800}.brand strong{font-size:19px;letter-spacing:.03em}.brand small{display:block;color:var(--muted);font-size:12px}.status{display:flex;align-items:center;gap:9px;border:1px solid var(--line);background:#12131a;border-radius:99px;padding:8px 13px;color:var(--muted);font-size:13px}.dot{width:8px;height:8px;border-radius:50%;background:var(--amber)}.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}
 .hero{padding:52px 0 30px;max-width:780px}.eyebrow{color:#b7a4ff;text-transform:uppercase;letter-spacing:.16em;font-size:11px;font-weight:700}.hero h1{font-size:clamp(36px,6vw,60px);line-height:1.04;letter-spacing:-.045em;margin:12px 0 15px}.hero p{color:var(--muted);font-size:17px;margin:0}.banner{display:flex;gap:13px;background:#251b20;border:1px solid #58323a;border-radius:14px;padding:15px 17px;color:#f1cbd0;margin:6px 0 24px}.banner b{color:#ff8b92}.grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(270px,.8fr);gap:18px}.card{background:linear-gradient(155deg,#171821,#111218);border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:0 18px 50px #0002}.card h2{font-size:18px;margin:0 0 5px}.sub{color:var(--muted);font-size:13px;margin:0 0 19px}label{display:block;font-size:13px;color:#d8d6df;font-weight:600;margin:15px 0 7px}input,textarea{width:100%;background:#0d0e14;border:1px solid #343541;color:var(--text);border-radius:11px;padding:12px 13px;outline:none}input:focus,textarea:focus{border-color:var(--violet);box-shadow:0 0 0 3px #7959ed2a}textarea{min-height:130px;resize:vertical}.row{display:grid;grid-template-columns:1fr 1fr;gap:14px}.checks{display:flex;gap:16px;margin:14px 0 4px;color:#c5c2ce;font-size:13px}.checks label{display:flex;align-items:center;gap:8px;margin:0;font-weight:500}.checks input{width:16px;accent-color:var(--purple)}.actions{display:flex;gap:10px;margin-top:17px}.btn{border:1px solid #41414e;background:#20212a;color:var(--text);border-radius:11px;padding:11px 16px;font-weight:700;cursor:pointer}.btn.primary{border:0;background:linear-gradient(110deg,var(--purple),var(--violet))}.btn:disabled{opacity:.45;cursor:not-allowed}.output{margin-top:14px;color:var(--muted);font-size:13px;white-space:pre-wrap}.output.error{color:#ff9097}.note{border:1px solid var(--line);border-radius:13px;background:#101117;padding:13px 14px;margin:10px 0;color:var(--muted);font-size:13px}.note strong{color:#eee}.side ul{padding-left:20px;color:var(--muted);font-size:13px}.side li{margin:8px 0}.keyrow{display:flex;gap:8px}.keyrow input{min-width:0}.footer{border-top:1px solid var(--line);margin-top:25px;padding-top:18px;color:#797783;font-size:12px;display:flex;justify-content:space-between}
 @media(max-width:800px){.grid{grid-template-columns:1fr}.wrap{padding:20px 16px 60px}.hero{padding-top:38px}.row{grid-template-columns:1fr}.status{font-size:11px}}
+
+.hero{padding:34px 0 20px}.hero h1{font-size:clamp(30px,5vw,48px)}
+.card+.card{margin-top:18px}.stack{display:flex;flex-direction:column;gap:18px}
+.btn{border:1px solid #3a3b4a;background:#1b1c26;color:var(--text);border-radius:11px;padding:10px 16px;cursor:pointer;font-weight:600}
+.btn:hover:not(:disabled){border-color:var(--violet)}.btn.sm{padding:6px 11px;font-size:12.5px}.btn.danger:hover:not(:disabled){border-color:var(--red);color:#ff9097}
+.btn.primary{border:0;background:linear-gradient(110deg,var(--purple),var(--violet));color:#fff}
+.chk{display:flex;align-items:center;gap:8px;margin:12px 0 0;font-weight:500;color:#c5c2ce}.chk input{width:16px;height:16px;flex:none}
+.conn{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.conn b{font-size:14px}.pill{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:3px 10px;color:var(--muted);white-space:nowrap}
+.pill.ok{color:var(--green);border-color:#2c6b52}.pill.bad{color:#ff9097;border-color:#6b2c34}.pill.warn{color:var(--amber);border-color:#6b5a2c}.pill.run{color:#b7a4ff;border-color:#4a3d8a}
+.job{border:1px solid var(--line);border-radius:14px;padding:14px 15px;margin-top:12px;background:#101117}.job h3{margin:0;font-size:15px;word-break:break-all}.job .meta{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.job .msg{color:var(--muted);font-size:13px;margin-top:6px;word-break:break-word}.job .msg.err{color:#ff9097}
+.bar{height:7px;border-radius:9px;background:#23242f;margin-top:11px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--purple),var(--violet));transition:width .4s}
+.bar.indet i{width:35%;animation:ind 1.3s infinite ease-in-out}@keyframes ind{0%{margin-left:-35%}100%{margin-left:100%}}
+.job .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.pwrow{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.pwrow input{flex:1;min-width:160px}
+.pwrow[hidden],.job [hidden]{display:none!important}
+.plist{margin:0;padding:0;list-style:none}.plist li{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:10px 0;flex-wrap:wrap}
+.plist li:first-child{border-top:0}.plist .t{min-width:0;flex:1}.plist .t b{display:block;font-size:14px;word-break:break-all}.plist .t span{color:var(--muted);font-size:12px}.plist code{background:#0d0e14;border:1px solid var(--line);border-radius:7px;padding:2px 7px}
+.empty{color:var(--muted);font-size:13px;padding:6px 0}.addpw{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:14px}
+.help summary{cursor:pointer;color:#b7a4ff;font-size:13px;margin-top:12px}.help p,.help li{color:var(--muted);font-size:13px}
+@media(max-width:800px){.addpw{grid-template-columns:1fr}}
 </style>
 </head>
 <body><div class="wrap">
-<header class="top"><a class="brand" href="/drive/"><span class="logo">N</span><span><strong>NubeDrive</strong><small>ANTOO · transferencias personales</small></span></a><div class="status"><span id="dot" class="dot"></span><span id="statusText">Comprobando motor remoto…</span></div></header>
-<section class="hero"><div class="eyebrow">Espacio privado · NubeDrive</div><h1>De un enlace a<br>tu Google Drive.</h1><p>Envía enlaces compatibles a una cola remota, organiza archivos y deja que NubeDrive los procese. Tu computadora no tiene que mantener abierta la descarga.</p></section>
-<div id="notice" class="banner"><span>!</span><div><b>Motor remoto pendiente de conexión.</b><br>La página está preparada, pero las descargas y subidas no funcionarán hasta desplegar y proteger el servicio NubeDrive.</div></div>
-<main class="grid"><section class="card"><h2>Nueva transferencia</h2><p class="sub">Enlaces directos compatibles o páginas con formularios Click’n’Load 2.</p>
-<label for="pageUrl">Página para detectar enlaces (opcional)</label><input id="pageUrl" type="url" placeholder="https://sitio.example/descarga">
-<div class="checks"><label><input id="dynamic" type="checkbox"> Analizar botones dinámicos CNL2</label></div><div class="actions"><button id="scan" class="btn" type="button">Detectar enlaces</button></div>
-<label for="links">Enlaces detectados o directos</label><textarea id="links" placeholder="Pega uno o varios enlaces, uno por línea. También acepta enlaces JDownloader compatibles."></textarea>
-<div class="row"><div><label for="folder">Carpeta de destino en Drive</label><input id="folder" value="NubeDrive"></div><div><label for="password">Contraseña del archivo (opcional)</label><input id="password" type="password" autocomplete="new-password"></div></div>
-<div class="actions"><button id="submit" class="btn primary" type="button">Enviar a Google Drive</button></div><div id="output" class="output" role="status"></div></section>
-<aside class="card side"><h2>Conexión y privacidad</h2><p class="sub">La autorización de Google debe guardarse en el servicio remoto, nunca en esta página.</p>
-<label for="apikey">Clave de acceso del servicio</label><div class="keyrow"><input id="apikey" type="password" autocomplete="off" placeholder="Solo en esta pestaña"><button id="clearKey" class="btn" type="button">Borrar</button></div>
-<div class="note"><strong>Protección:</strong> la dirección no aparece en el inicio, pero eso no la hace privada. Antes de usarla, activa Cloudflare Access para limitar <code>/drive*</code> a tu cuenta.</div>
-<div class="note"><strong>Compatibilidad:</strong> depende del alojador. CAPTCHA, páginas con sesión, enlaces vencidos o protegidos pueden requerir JDownloader o intervención manual.</div><ul><li>El motor necesita almacenamiento temporal remoto.</li><li>Los archivos van a la cuenta de Drive autorizada en ese motor.</li><li>Usa solo enlaces que tengas derecho a descargar.</li></ul></aside></main>
-<footer class="footer"><span>ANTOO · NubeDrive</span><span>Panel independiente · sin enlace desde el inicio</span></footer></div>
+<header class="top"><a class="brand" href="./"><span class="logo">N</span><span><strong>NubeDrive</strong><small>ANTOO · enlaces → Google Drive</small></span></a><div class="status"><span id="dot" class="dot"></span><span id="statusText">Comprobando motor…</span></div></header>
+<section class="hero"><div class="eyebrow">MediaFire · Mega · enlaces directos</div><h1>De un enlace a<br>tu Google Drive.</h1><p>Pega los enlaces, el motor los descarga, descomprime (ZIP, RAR, 7z, multi‑parte), prueba tus contraseñas guardadas y sube todo a tu Drive.</p></section>
+
+<div class="stack">
+<section class="card" id="setup"><h2>Conexión</h2><p class="sub">El motor es el servidor que hace el trabajo pesado (ver README de <code>nubedrive/</code>).</p>
+<div class="row"><div><label for="engine">Dirección del motor</label><input id="engine" type="url" placeholder="https://nubedrive.tu-dominio.com  (vacío = esta misma página)" autocomplete="off"></div>
+<div><label for="apikey">Clave de acceso</label><input id="apikey" type="password" autocomplete="off" placeholder="NUBEDRIVE_API_KEY"></div></div>
+<label class="chk"><input id="remember_key" type="checkbox"> Recordar en este dispositivo</label>
+<div class="actions" style="margin-top:14px"><button id="saveConn" class="btn primary" type="button">Guardar y comprobar</button></div>
+<div id="connOut" class="output" role="status"></div></section>
+
+<section class="card" id="drivecard" hidden><div class="conn"><div><b>Google Drive</b><div id="driveInfo" class="sub" style="margin:2px 0 0">—</div></div><div style="display:flex;gap:8px"><button id="driveConnect" class="btn primary" type="button">Conectar Google Drive</button><button id="driveDisconnect" class="btn danger" type="button" hidden>Desconectar</button></div></div>
+<details class="help"><summary>¿Cómo se configura Google?</summary><ol><li>En Google Cloud crea un <b>ID de cliente OAuth «Aplicación web»</b> y activa <b>Google Drive API</b>.</li><li>URI de redireccionamiento autorizado: <code id="redirectUri">…/api/google/callback</code></li><li>Pon <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code> y <code>PUBLIC_URL</code> en el motor. El permiso es <code>drive.file</code>: NubeDrive solo ve lo que él mismo sube.</li></ol></details></section>
+
+<section class="card" id="newcard" hidden><h2>Nueva transferencia</h2><p class="sub">Uno o varios enlaces (uno por línea). Las partes de un mismo archivo (<code>.part1.rar</code>, <code>.7z.001</code>…) van juntas en el mismo envío.</p>
+<label for="links">Enlaces</label><textarea id="links" placeholder="https://www.mediafire.com/file/…&#10;https://mega.nz/file/…#…&#10;https://servidor.com/archivo.zip"></textarea>
+<div class="row"><div><label for="folder">Carpeta de destino en Drive</label><input id="folder" value="NubeDrive"></div><div><label for="password">Contraseña del archivo (opcional)</label><input id="password" type="password" autocomplete="new-password" placeholder="Si no la sabes, déjala vacía"></div></div>
+<label class="chk"><input id="remember" type="checkbox" checked> Recordar la contraseña si funciona</label>
+<label class="chk"><input id="extract" type="checkbox" checked> Descomprimir antes de subir</label>
+<label class="chk"><input id="keepOrig" type="checkbox"> Subir también los archivos comprimidos originales</label>
+<div class="actions" style="margin-top:16px"><button id="submit" class="btn primary" type="button">Enviar a Google Drive</button></div><div id="output" class="output" role="status"></div></section>
+
+<section class="card" id="jobscard" hidden><h2>Transferencias</h2><p class="sub">Se actualizan solas. Si un archivo pide contraseña, escríbela aquí y continúa donde se quedó.</p><div id="jobs"><div class="empty">Aún no hay transferencias.</div></div></section>
+
+<section class="card" id="pwcard" hidden><h2>Contraseñas recordadas</h2><p class="sub">Se guardan cifradas en el motor y se prueban solas con cada archivo nuevo (primero las del mismo sitio o con nombre parecido).</p>
+<ul id="pwlist" class="plist"></ul><div class="addpw"><input id="npw" type="password" placeholder="Nueva contraseña" autocomplete="new-password"><input id="nlabel" placeholder="Etiqueta (ej. nombre del juego)"><button id="addpw" class="btn" type="button">Guardar</button></div></section>
+</div>
+<footer class="footer"><span>ANTOO · NubeDrive</span><span>Usa solo enlaces que tengas derecho a descargar</span></footer></div>
 <script>
-const API_BASE='/drive-api';const $=id=>document.getElementById(id);$('apikey').value=sessionStorage.getItem('nd_key')||'';
-$('apikey').addEventListener('input',()=>sessionStorage.setItem('nd_key',$('apikey').value));$('clearKey').addEventListener('click',()=>{$('apikey').value='';sessionStorage.removeItem('nd_key')});
-async function api(path,options={}){const key=$('apikey').value.trim();const res=await fetch(API_BASE+path,{...options,headers:{'Content-Type':'application/json',...(key?{'X-Api-Key':key}:{}),...(options.headers||{})}});const data=await res.json().catch(()=>({detail:'El servicio respondió en un formato no válido.'}));if(!res.ok)throw new Error(data.detail||'No se pudo conectar con NubeDrive.');return data}
-async function status(){try{const s=await api('/api/status');$('dot').className='dot '+(s.drive?'ok':'bad');$('statusText').textContent=s.drive?'Google Drive conectado':(s.info||'Servicio conectado; revisa Google Drive');$('notice').hidden=true}catch(e){$('dot').className='dot bad';$('statusText').textContent='Servicio remoto sin conexión'}}
-$('scan').onclick=async()=>{const url=$('pageUrl').value.trim();if(!url){$('output').textContent='Pega primero la dirección de una página.';return}$('scan').disabled=true;try{const x=await api('/api/analyze',{method:'POST',body:JSON.stringify({url:url,dynamic:$('dynamic').checked})});const old=$('links').value.split(/\r?\n/).filter(Boolean);$('links').value=[...new Set([...old,...(x.links||[])])].join('\n');$('output').className='output';$('output').textContent=(x.links&&x.links.length?'Se encontraron '+x.links.length+' enlace(s).':'No se encontraron enlaces compatibles.')+((x.warnings||[]).length?'\n'+x.warnings.join('\n'):'')}catch(e){$('output').className='output error';$('output').textContent=e.message}finally{$('scan').disabled=false}};
-$('submit').onclick=async()=>{$('submit').disabled=true;try{const r=await api('/api/jobs',{method:'POST',body:JSON.stringify({links:$('links').value,folder:$('folder').value,password:$('password').value})});$('password').value='';$('output').className='output';$('output').textContent='Transferencia agregada a la cola. ID: '+r.id}catch(e){$('output').className='output error';$('output').textContent=e.message}finally{$('submit').disabled=false}};
-status();
+'use strict';
+const $=id=>document.getElementById(id);
+const store=(()=>{try{localStorage.setItem('_t','1');localStorage.removeItem('_t');return localStorage}catch{return sessionStorage}})();
+let BASE=(store.getItem('nd_api')||'').replace(/\/+$/,''), KEY=store.getItem('nd_key')||sessionStorage.getItem('nd_key')||'';
+$('engine').value=BASE;$('apikey').value=KEY;$('remember_key').checked=!!store.getItem('nd_key');
+let online=false,polling=null;
+async function api(path,opt={}){
+  const r=await fetch(BASE+path,{...opt,headers:{'Content-Type':'application/json','X-Api-Key':KEY,...(opt.headers||{})}});
+  let d={};try{d=await r.json()}catch{}
+  if(!r.ok)throw new Error(d.detail||(r.status===401?'Clave de acceso incorrecta.':'Error '+r.status));
+  return d;
+}
+const fmt=n=>{if(!n)return'0 B';const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return(i?n.toFixed(1):n.toFixed(0))+' '+u[i]};
+const STATUS={queued:['En cola',''],resolving:['Resolviendo','run'],downloading:['Descargando','run'],extracting:['Descomprimiendo','run'],uploading:['Subiendo a Drive','run'],needs_password:['Falta contraseña','warn'],done:['Completado','ok'],error:['Error','bad'],canceled:['Cancelado','']};
+const ACTIVE=new Set(['queued','resolving','downloading','extracting','uploading']);
+function setStatus(ok,text){$('dot').className='dot '+(ok?'ok':'bad');$('statusText').textContent=text}
+
+async function refreshStatus(){
+  if(!KEY){online=false;setStatus(false,'Falta la clave');$('connOut').className='output';$('connOut').textContent='Escribe la dirección del motor (si la página no la sirve él mismo) y tu clave de acceso.';return false}
+  try{
+    const s=await api('/api/status');online=true;
+    ['drivecard','newcard','jobscard','pwcard'].forEach(i=>$(i).hidden=false);
+    const d=s.drive;
+    setStatus(d.connected,d.connected?'Drive: '+(d.email||'conectado'):'Motor conectado · falta Drive');
+    $('driveInfo').textContent=d.connected?'Conectado como '+(d.email||'tu cuenta'):(d.configured?'Sin conectar':'El motor no tiene credenciales de Google configuradas');
+    $('driveConnect').hidden=d.connected;$('driveConnect').disabled=!d.configured;$('driveDisconnect').hidden=!d.connected;
+    $('redirectUri').textContent=(BASE||location.origin)+'/api/google/callback';
+    const miss=[];if(!s.tools['7zip'])miss.push('7-Zip');if(!s.tools.megatools)miss.push('megatools (Mega)');
+    $('connOut').className='output'+(miss.length?' error':'');
+    $('connOut').textContent=miss.length?'Al motor le falta: '+miss.join(', '):'Motor listo · espacio libre '+fmt(s.disk_free);
+    return true;
+  }catch(e){
+    online=false;setStatus(false,'Motor sin conexión');
+    ['drivecard','newcard','jobscard','pwcard'].forEach(i=>$(i).hidden=true);
+    $('connOut').className='output error';$('connOut').textContent=KEY||BASE?e.message:'Escribe la dirección del motor y tu clave de acceso.';
+    return false;
+  }
+}
+$('saveConn').onclick=async()=>{
+  BASE=$('engine').value.trim().replace(/\/+$/,'');KEY=$('apikey').value.trim();
+  store.setItem('nd_api',BASE);sessionStorage.setItem('nd_key',KEY);
+  if($('remember_key').checked)store.setItem('nd_key',KEY);else store.removeItem('nd_key');
+  if(await refreshStatus()){loadJobs();loadPasswords()}
+};
+$('driveConnect').onclick=async()=>{
+  try{const {url}=await api('/api/google/auth-url',{method:'POST'});window.open(url,'_blank');$('driveInfo').textContent='Autoriza en la ventana de Google…';
+    let n=0;const t=setInterval(async()=>{await refreshStatus();if(++n>60||!$('driveConnect').offsetParent)clearInterval(t)},3000)}
+  catch(e){$('driveInfo').textContent=e.message}
+};
+$('driveDisconnect').onclick=async()=>{if(confirm('¿Desconectar Google Drive? Las transferencias nuevas dejarán de funcionar hasta volver a conectarlo.')){await api('/api/google/disconnect',{method:'POST'});refreshStatus()}};
+
+$('submit').onclick=async()=>{
+  const out=$('output');$('submit').disabled=true;out.className='output';out.textContent='';
+  try{
+    const r=await api('/api/jobs',{method:'POST',body:JSON.stringify({links:$('links').value,folder:$('folder').value,password:$('password').value,
+      remember:$('remember').checked,extract:$('extract').checked,keep_originals:$('keepOrig').checked})});
+    $('links').value='';$('password').value='';out.textContent='Agregado a la cola ('+r.id+').';loadJobs();
+  }catch(e){out.className='output error';out.textContent=e.message}finally{$('submit').disabled=false}
+};
+
+// ---------- trabajos (se actualizan en sitio para no perder lo que escribes) ----------
+const cards=new Map(),lastStatus=new Map();
+function jobTitle(j){
+  const first=(j.links[0]||'').split('?')[0];let n=first;
+  try{const u=new URL(first);const seg=decodeURIComponent(u.pathname).split('/').filter(Boolean);
+    n=u.hostname.includes('mediafire')&&seg.length>=3?seg[2]:u.hostname.includes('mega')?'Mega · '+u.hostname:(seg.pop()||u.hostname)}catch{}
+  return n+(j.links.length>1?'  (+'+(j.links.length-1)+' más)':'');
+}
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+function buildCard(j){
+  const c=el('div','job');
+  c.innerHTML='<div class="meta"><h3></h3><span class="pill"></span></div><div class="msg"></div><div class="bar"><i></i></div>'+
+   '<div class="pwrow" hidden><input type="password" placeholder="Contraseña de este archivo" autocomplete="off"><label class="chk" style="margin:0"><input type="checkbox" checked> Recordar</label><button class="btn primary sm" type="button">Probar</button></div>'+
+   '<div class="acts"><button class="btn sm" data-a="retry" type="button">Reintentar</button><button class="btn sm" data-a="cancel" type="button">Cancelar</button><button class="btn sm danger" data-a="delete" type="button">Quitar</button></div>';
+  const pw=c.querySelector('.pwrow'),inp=pw.querySelector('input');
+  const send=async()=>{if(!inp.value)return;try{await api('/api/jobs/'+j.id+'/password',{method:'POST',body:JSON.stringify({password:inp.value,remember:pw.querySelector('input[type=checkbox]').checked})});inp.value='';loadJobs()}catch(e){alert(e.message)}};
+  pw.querySelector('button').onclick=send;inp.onkeydown=e=>{if(e.key==='Enter')send()};
+  c.querySelectorAll('[data-a]').forEach(b=>b.onclick=async()=>{
+    const a=b.dataset.a;if(a==='delete'&&!confirm('¿Quitar esta transferencia y borrar sus archivos temporales?'))return;
+    try{await api('/api/jobs/'+j.id+(a==='delete'?'':'/'+a),{method:a==='delete'?'DELETE':'POST'});loadJobs()}catch(e){alert(e.message)}});
+  return c;
+}
+function updateCard(c,j){
+  const [label,cls]=STATUS[j.status]||[j.status,''];
+  c.querySelector('h3').textContent=jobTitle(j);
+  const pill=c.querySelector('.pill');pill.textContent=label;pill.className='pill '+cls;
+  const p=j.progress||{};let msg=j.message||'';
+  const stageName={download:'Descargando',extract:'Descomprimiendo',upload:'Subiendo',resolve:'Resolviendo enlace'}[p.stage];
+  if(ACTIVE.has(j.status)&&stageName){msg=stageName+(p.label?' · '+p.label:'');if(p.total)msg+=' · '+fmt(p.done)+' / '+fmt(p.total);else if(p.done)msg+=' · '+fmt(p.done);if(p.speed>1024)msg+=' · '+fmt(p.speed)+'/s'}
+  if(j.status==='done'&&j.result&&j.result.files!=null)msg='Listo: '+j.result.files+' archivo(s), '+fmt(j.result.bytes)+' en «'+j.result.folder+'»'+(j.result.skipped?' ('+j.result.skipped+' ya estaban)':'');
+  const m=c.querySelector('.msg');m.textContent=msg;m.className='msg'+(j.status==='error'?' err':'');
+  const bar=c.querySelector('.bar'),pct=p.total?Math.min(100,p.done/p.total*100):0;
+  bar.hidden=!ACTIVE.has(j.status)&&j.status!=='done';bar.classList.toggle('indet',ACTIVE.has(j.status)&&!p.total);
+  bar.firstChild.style.width=j.status==='done'?'100%':(p.total?pct+'%':'');
+  c.querySelector('.pwrow').hidden=j.status!=='needs_password';
+  c.querySelector('[data-a=retry]').hidden=!['error','canceled','done'].includes(j.status);
+  c.querySelector('[data-a=cancel]').hidden=!(ACTIVE.has(j.status)||j.status==='needs_password');
+}
+async function loadJobs(){
+  if(!online)return;
+  try{
+    const {jobs}=await api('/api/jobs'),box=$('jobs'),ids=new Set(jobs.map(j=>j.id));
+    for(const [id,c] of cards)if(!ids.has(id)){c.remove();cards.delete(id)}
+    jobs.forEach((j,i)=>{if(lastStatus.get(j.id)&&lastStatus.get(j.id)!==j.status&&j.status==='done')loadPasswords();lastStatus.set(j.id,j.status);let c=cards.get(j.id);if(!c){c=buildCard(j);cards.set(j.id,c)}updateCard(c,j);if(box.children[i]!==c)box.insertBefore(c,box.children[i]||null)});
+    box.querySelectorAll('.empty').forEach(e=>e.remove());
+    if(!jobs.length)box.append(el('div','empty','Aún no hay transferencias.'));
+  }catch(e){/* se reintenta en el siguiente ciclo */}
+}
+
+// ---------- contraseñas ----------
+async function loadPasswords(){
+  if(!online)return;
+  try{
+    const {passwords}=await api('/api/passwords'),ul=$('pwlist');ul.textContent='';
+    if(!passwords.length){ul.append(el('li','empty','Todavía no hay contraseñas guardadas.'));return}
+    for(const p of passwords){
+      const li=el('li'),t=el('div','t'),b=el('b',null,p.label||'(sin etiqueta)'),s=el('span',null,
+        [p.host||null,p.uses?'usada '+p.uses+(p.uses===1?' vez':' veces'):'sin usar'].filter(Boolean).join(' · '));t.append(b,s);
+      const code=el('code',null,'••••••••'),show=el('button','btn sm','Ver'),del=el('button','btn sm danger','Borrar');show.type=del.type='button';
+      show.onclick=async()=>{if(code.dataset.v){code.textContent='••••••••';delete code.dataset.v;show.textContent='Ver';return}
+        try{const r=await api('/api/passwords/'+p.id);code.textContent=r.password;code.dataset.v=1;show.textContent='Ocultar'}catch(e){alert(e.message)}};
+      del.onclick=async()=>{if(confirm('¿Borrar esta contraseña?')){await api('/api/passwords/'+p.id,{method:'DELETE'});loadPasswords()}};
+      li.append(t,code,show,del);ul.append(li);
+    }
+  }catch(e){}
+}
+$('addpw').onclick=async()=>{
+  if(!$('npw').value)return;
+  try{await api('/api/passwords',{method:'POST',body:JSON.stringify({password:$('npw').value,label:$('nlabel').value})});$('npw').value='';$('nlabel').value='';loadPasswords()}catch(e){alert(e.message)}
+};
+
+(async()=>{
+  // Si la página la sirve el propio motor (misma dirección) y no hay clave, igualmente pedirá la clave.
+  if(await refreshStatus()){loadJobs();loadPasswords()}
+  let tick=0;
+  setInterval(()=>{if(document.hidden||!online)return;loadJobs();if(++tick%5===0)refreshStatus()},2000);
+})();
 </script></body></html>

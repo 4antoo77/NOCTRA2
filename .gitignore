@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+nubedrive/data/
+nubedrive/.env
+.env
+.pytest_cache/
