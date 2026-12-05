@@ -8,6 +8,7 @@ import { metadataTable } from '../backend/src/lib/catalog.js';
 import { episodeTable } from '../backend/src/lib/metadata.js';
 import { ensureSuggestionTable } from '../backend/src/lib/suggestions.js';
 import { ensureWatchTables } from '../backend/src/lib/watch.js';
+import { ensureProfileTables } from '../backend/src/lib/profiles.js';
 
 // Orden que respeta las claves foráneas (usuarios primero).
 const ORDER = [
@@ -16,7 +17,11 @@ const ORDER = [
   'metadata_match',
   'episode_metadata',
   'title_suggestions',
-  'watch_progress'
+  'watch_progress',
+  'profiles',
+  'profile_progress',
+  'profile_favorites',
+  'profile_watched'
 ];
 
 const literal = v => {
@@ -47,6 +52,7 @@ async function lazySchemas() {
   await episodeTable(rec);
   await ensureSuggestionTable(rec);
   await ensureWatchTables(rec);
+  await ensureProfileTables(rec);
   return sqls;
 }
 

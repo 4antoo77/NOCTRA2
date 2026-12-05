@@ -2,6 +2,7 @@ import { now, passValid, userValid, createPassword, json, fail, input } from './
 import { ensureUserAvatarColumn } from './auth.js';
 import { ensureSuggestionTable } from './suggestions.js';
 import { ensureWatchTables } from './watch.js';
+import { purgeUserProfiles } from './profiles.js';
 
 export async function users(db) {
   await ensureUserAvatarColumn(db);
@@ -33,6 +34,7 @@ export async function deleteUser(db, me, id) {
   if (Number(u.id) === Number(me.id)) return fail('No puedes eliminar tu propia cuenta.', 403);
   await ensureSuggestionTable(db);
   await ensureWatchTables(db);
+  await purgeUserProfiles(db, id);
   await db.batch([
     db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id),
     db.prepare('DELETE FROM watch_progress WHERE user_id=?').bind(id),

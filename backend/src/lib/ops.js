@@ -11,7 +11,11 @@ const BACKUP_TABLES = [
   'metadata_match',
   'episode_metadata',
   'title_suggestions',
-  'watch_progress'
+  'watch_progress',
+  'profiles',
+  'profile_progress',
+  'profile_favorites',
+  'profile_watched'
 ];
 
 export async function ensureAppState(db) {
