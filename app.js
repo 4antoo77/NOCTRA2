@@ -86,6 +86,8 @@ function render(){
    $('#empty h3').textContent=page==='list'?'Aquí van las que no te quieres perder.':term?'No encontramos títulos con esa búsqueda.':(window.noctraCloud?.movies?.length||movies.length)?'No hay títulos en esta sección.':'El catálogo está vacío.';
    $('#empty p').textContent=page==='list'?'Abre una película o serie y añádela a tu lista.':term?'Prueba a escribir otro nombre de película o serie.':'El administrador puede publicar más títulos.';
  }
+ // drive.js agrupa aquí las series: así cualquier llamada a render() (incluso una referencia guardada) dibuja también Series.
+ if(typeof window.noctraAfterRender==='function')window.noctraAfterRender();
 }
 // Abyss-inspired vertical spotlight: real published movies, no demo posters.
 // Stable daily selection: a visitor sees the same six within their local day.
