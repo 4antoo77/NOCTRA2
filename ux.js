@@ -330,37 +330,55 @@
     });
   }
 
-  /* ───────── Filtros y orden recordados (por perfil) ───────── */
+  /* ───────── Filtros y orden recordados (por perfil y por tipo: películas / series) ───────── */
+  // Antes el género elegido en Películas se aplicaba también a Series y, tras recargar, aparecía «No hay títulos en esta sección».
   const uiKey = () => 'noctra2.ui.' + (cloud()?.scope || 'x');
+  const kind = () => (window.noctraMediaCategory === 'series' ? 'series' : 'movies');
   const readUi = () => {
     try {
-      return JSON.parse(get(uiKey()) || '{}') || {};
+      const all = JSON.parse(get(uiKey()) || '{}') || {};
+      // Formato anterior: {sort, genre, year} sin separar por tipo (era de Películas).
+      return all.movies || all.series ? all : { movies: { sort: all.sort, genre: all.genre, year: all.year } };
     } catch {
       return {};
     }
   };
-  const writeUi = patch => set(uiKey(), JSON.stringify({ ...readUi(), ...patch }));
+  const writeUi = patch => {
+    const all = readUi();
+    const k = kind();
+    all[k] = { ...(all[k] || {}), ...patch };
+    set(uiKey(), JSON.stringify(all));
+  };
   const sortSel = $('#sort'),
     yearSel = $('#year-filter');
   sortSel?.addEventListener('change', () => writeUi({ sort: sortSel.value }));
   yearSel?.addEventListener('change', () => writeUi({ year: yearSel.value }));
   $$('#filters [data-genre]').forEach(b => b.addEventListener('click', () => writeUi({ genre: b.dataset.genre })));
   let restored = false;
-  function restoreUi() {
-    if (restored) return;
-    restored = true;
-    const ui = readUi();
-    if (ui.sort && sortSel && [...sortSel.options].some(o => o.value === ui.sort)) sortSel.value = ui.sort;
-    if (ui.genre && ui.genre !== 'Todas') {
-      const chip = $$('#filters [data-genre]').find(c => c.dataset.genre === ui.genre);
-      if (chip && !chip.hidden) chip.click();
+  function applyFilters() {
+    const ui = readUi()[kind()] || {};
+    const chips = $$('#filters [data-genre]');
+    const wanted = ui.genre && ui.genre !== 'Todas' ? chips.find(c => c.dataset.genre === ui.genre && !c.hidden) : null;
+    // Sin género guardado para este tipo (o ya no existe) se vuelve a «Todas»: nunca se arrastra el de la otra sección.
+    (wanted || chips.find(c => c.dataset.genre === 'Todas'))?.click();
+    if (sortSel) {
+      const sort = ui.sort && [...sortSel.options].some(o => o.value === ui.sort) ? ui.sort : sortSel.options[0]?.value;
+      if (sort != null && sortSel.value !== sort) sortSel.value = sort;
+      sortSel.dispatchEvent(new Event('change'));
     }
-    sortSel?.dispatchEvent(new Event('change'));
-    if (ui.year && yearSel && [...yearSel.options].some(o => o.value === ui.year)) {
-      yearSel.value = ui.year;
+    if (yearSel) {
+      const year = ui.year && [...yearSel.options].some(o => o.value === ui.year) ? ui.year : '';
+      if (yearSel.value !== year) yearSel.value = year;
       yearSel.dispatchEvent(new Event('change'));
     }
   }
+  function restoreUi() {
+    if (restored) return;
+    restored = true;
+    applyFilters();
+  }
+  // Al cambiar entre Películas y Series se aplican los filtros de ese tipo (y no los del otro).
+  $$('.media-tabs button').forEach(b => b.addEventListener('click', () => setTimeout(applyFilters, 0)));
   if (cloud()?.reloadCatalog) {
     const base = cloud().reloadCatalog.bind(cloud());
     cloud().reloadCatalog = async (...args) => {
@@ -371,13 +389,9 @@
   }
   if (catalog().length) restoreUi();
 
-  /* ───────── Apariencia: tema y tamaño de letra (en el perfil) ───────── */
+  /* ───────── Apariencia: tamaño de letra (en el perfil) ───────── */
   const root = document.documentElement;
-  function applyLook({ theme, font } = {}) {
-    if (theme) {
-      root.dataset.theme = theme;
-      set('noctra2.ui.theme', theme);
-    }
+  function applyLook({ font } = {}) {
     if (font) {
       root.dataset.font = font;
       set('noctra2.ui.font', font);
@@ -411,7 +425,6 @@
       return row;
     };
     wrap.append(
-      group('Tema', 'theme', [['dark', 'Oscuro'], ['light', 'Claro'], ['auto', 'Automático']], 'dark'),
       group('Tamaño de letra', 'font', [['sm', 'A−', 'Letra pequeña'], ['md', 'A', 'Letra normal'], ['lg', 'A+', 'Letra grande'], ['xl', 'A++', 'Letra muy grande']], 'md')
     );
     return wrap;

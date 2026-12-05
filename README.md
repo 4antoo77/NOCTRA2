@@ -142,12 +142,12 @@ Cada cuenta puede tener hasta **5 perfiles** (nombre + avatar). Cada perfil guar
 | Búsqueda con sugerencias (título, serie, género, año, sinopsis). Atajo **/** | Cabecera |
 | Vista previa al pasar el mouse (solo con ratón) | Fichas |
 | Orden, género y año se recuerdan por perfil · «Últimas añadidas» usa la fecha real | Películas |
-| Tema (oscuro / claro / automático) y tamaño de letra | Perfil → Apariencia |
+| Tamaño de letra | Perfil → Apariencia |
 | Siguiente episodio automático (10 s, cancelable), **Saltar intro** (+85 s) y ayuda de atajos (`?`) | Reproductor |
 | Instalar como app y aviso sin conexión · ilustraciones en estados vacíos | General |
 | Flechas del teclado / control remoto entre fichas | Inicio |
 
-Notas honestas: el tema claro es *experimental* (invierte colores y vuelve a invertir imágenes y video); «Saltar intro» salta un tiempo fijo porque los archivos no traen marcas de intro; la búsqueda no incluye actores (no se guardan los reparto de TMDB).
+Notas honestas: «Saltar intro» salta un tiempo fijo porque los archivos no traen marcas de intro; la búsqueda no incluye actores (no se guardan los reparto de TMDB).
 
 ## PWA
 

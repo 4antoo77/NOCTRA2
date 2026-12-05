@@ -762,8 +762,7 @@
     const actions = el('div', 'hbo-profile-actions');
     const add = (label, fn, cls) => { const b = el('button', cls || 'secondary', label); b.type = 'button'; b.addEventListener('click', fn); actions.append(b); };
     if (window.noctraProfiles?.enabled) {
-      add('Cambiar de perfil', () => window.noctraProfiles.switchProfile());
-      add('Administrar perfiles', () => window.noctraProfiles.manageProfiles());
+      add('Cambiar de perfil', () => window.noctraProfiles.manageProfiles());
     }
     if (user.role === 'admin') add('Administrar', () => { modal.close(); [...document.querySelectorAll('.noctra-userbar button')].find(b => /Administrar/i.test(b.textContent))?.click(); });
     add('Sugerir un título', () => { modal.close(); $('#suggest-open')?.click(); });

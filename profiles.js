@@ -28,10 +28,12 @@
     profiles = [],
     maxProfiles = 5,
     current = null,
+    dirty = false,
     enabled = false;
 
   const sessionKey = () => 'noctra2.profile.' + (cloud?.user?.id ?? 'x');
   const lastKey = () => 'noctra2.profile-last.' + (cloud?.user?.id ?? 'x');
+  const introKey = () => 'noctra2.profile-intro.' + (cloud?.user?.id ?? 'x');
   const read = (store, key) => {
     try {
       return store.getItem(key) || '';
@@ -185,6 +187,7 @@
             if (!confirm('¿Eliminar el perfil «' + profile.name + '»? Se borran su Mi lista, su progreso y sus títulos vistos.')) return;
             try {
               await cloud.request('/api/profiles/' + profile.id, { method: 'DELETE' });
+              dirty = true;
               if (Number(current?.id) === Number(profile.id)) write(sessionStorage, sessionKey(), null);
               await reload();
               message.textContent = '';
@@ -204,6 +207,7 @@
             const name = input.value.trim();
             if (isNew) await cloud.request('/api/profiles', { method: 'POST', body: { name, avatar: chosen } });
             else await cloud.request('/api/profiles/' + profile.id, { method: 'PATCH', body: { name, avatar: chosen } });
+            dirty = true;
             await reload();
             if (current) current = profiles.find(p => Number(p.id) === Number(current.id)) || current;
             paint();
@@ -277,36 +281,36 @@
     }
     const saved = Number(read(sessionStorage, sessionKey()));
     let pick = profiles.find(p => Number(p.id) === saved);
-    if (!pick && profiles.length === 1) pick = profiles[0];
+    // La primera vez que una cuenta entra en un navegador se muestra «¿Quién está viendo?» aunque solo tenga un perfil,
+    // para que pueda crear más o administrarlos. Después, con un solo perfil se entra directo.
+    const firstTime = !read(localStorage, introKey());
+    if (!pick && profiles.length === 1 && !firstTime) pick = profiles[0];
     if (!pick) {
       const last = Number(read(localStorage, lastKey()));
       current = profiles.find(p => Number(p.id) === last) || null;
       pick = await chooser();
     }
+    write(localStorage, introKey(), '1');
     apply(pick);
     await loadData();
   }
 
-  // Cambiar de perfil: se recarga la página para que todo (catálogo, progreso, listas) quede limpio.
-  function switchProfile() {
-    write(sessionStorage, sessionKey(), null);
-    location.reload();
-  }
+  // «Cambiar de perfil» abre «¿Quién está viendo?», que ya incluye «Administrar perfiles» (crear, renombrar, eliminar).
   async function manageProfiles() {
     if (!enabled) return;
     await reload();
     // El diálogo del perfil está en la capa superior del navegador: se cierra para que se vea la pantalla de perfiles.
     document.getElementById('antoo-profile-dialog')?.close();
+    dirty = false;
     const picked = await chooser({ closable: true });
     // Elegir otro perfil, o editar/eliminar alguno, se refleja recargando la página.
     if (picked) write(sessionStorage, sessionKey(), String(picked.id));
-    location.reload();
+    if (picked || dirty) location.reload();
   }
 
   window.noctraProfiles = {
     init,
     avatarNode,
-    switchProfile,
     manageProfiles,
     get enabled() {
       return enabled;

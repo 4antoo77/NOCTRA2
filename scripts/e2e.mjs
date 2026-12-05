@@ -109,7 +109,7 @@ await ctx.route(API + '/**', async route => {
 });
 // Recursos externos (CDN de reproductores, TMDB): no son parte de la prueba.
 await ctx.route(/^https:\/\/(cdn\.jsdelivr\.net|accounts\.google\.com)\//, r => r.abort());
-// Portadas de TMDB: se sirve una imagen de colores para poder comprobar el aspecto (tema claro, insignias, vista previa).
+// Portadas de TMDB: se sirve una imagen de colores para poder comprobar el aspecto (color real, insignias, vista previa).
 await ctx.route(/^https:\/\/image\.tmdb\.org\//, r =>
   r.fulfill({
     status: 200,
@@ -200,6 +200,9 @@ if (process.env.E2E_DEBUG) {
 await step('login con contraseña corta obliga a cambiarla (no se puede cerrar con Esc)', async () => {
   await page.fill('#login-password', '1234');
   await page.click('#login-submit');
+  // Primera vez en este navegador: aparece «¿Quién está viendo?» aunque solo haya un perfil.
+  await page.waitForSelector('#noctra-profiles .hp-tile', { timeout: 15000 });
+  await page.click('#noctra-profiles .hp-tile:has-text("admin")');
   await page.waitForSelector('#noctra-password-dialog[open]', { timeout: 15000 });
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#noctra-password-dialog[open]').count(), 1);
@@ -312,23 +315,41 @@ const loggedIn = async () =>
   });
 const movieByTitle = title =>
   page.evaluate(t => window.noctraCloud.movies.find(m => m.title === t)?.fileId, title);
-await step('con un solo perfil se entra directo y el servidor crea el perfil de la cuenta', async () => {
+// «Cambiar de perfil» (en el diálogo del perfil) abre «¿Quién está viendo?», donde también se administran los perfiles.
+const openChooser = async () => {
+  await page.click('.antoo-profile-trigger');
+  await page.waitForSelector('#antoo-profile-dialog[open]');
+  assert.equal(
+    await page.locator('#antoo-profile-dialog button', { hasText: 'Administrar perfiles' }).count(),
+    0,
+    'ya no hay un botón aparte «Administrar perfiles»'
+  );
+  await page.click('#antoo-profile-dialog button:has-text("Cambiar de perfil")');
+  await page.waitForSelector('#noctra-profiles .hp-tile', { timeout: 15000 });
+};
+await step('la primera vez se muestra «¿Quién está viendo?» aunque la cuenta tenga un solo perfil', async () => {
   await page.goto(SITE + '/antoopelis/', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#login-username', { state: 'visible', timeout: 15000 });
   await page.fill('#login-username', 'ana');
   await page.fill('#login-password', 'clave-ana-123');
   await page.click('#login-submit');
+  await page.waitForSelector('#noctra-profiles .hp-tile', { timeout: 15000 });
+  assert.equal(await page.locator('#noctra-profiles .hp-tile').count(), 2); // ana y «Añadir perfil»
+  assert.equal(await page.locator('#noctra-profiles .hp-manage').count(), 1);
+  await page.click('#noctra-profiles .hp-tile:has-text("ana")');
   await loggedIn();
-  assert.equal(await page.locator('#noctra-profiles').count(), 0);
   const p = await page.evaluate(() => window.noctraCloud.profile);
   assert.equal(p.name, 'ana');
+  // Recargar en la misma sesión no vuelve a preguntar.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await loggedIn();
+  assert.equal(await page.locator('#noctra-profiles').count(), 0);
 });
 await step('crear un perfil nuevo y elegirlo en «¿Quién está viendo?»', async () => {
   await page.evaluate(() =>
     window.noctraCloud.request('/api/profiles', { method: 'POST', body: { name: 'Peque', avatar: 'a3' } })
   );
-  await page.evaluate(() => window.noctraProfiles.switchProfile());
-  await page.waitForSelector('#noctra-profiles .hp-tile', { timeout: 15000 });
+  await openChooser();
   assert.equal(await page.locator('#noctra-profiles .hp-tile').count(), 3); // ana, Peque y «Añadir perfil»
   await shot('7-profiles');
   await page.click('#noctra-profiles .hp-tile:has-text("Peque")');
@@ -345,8 +366,7 @@ await step('Mi lista es independiente por perfil (y vive en el servidor)', async
   await page.waitForSelector('.hbo-rail:has(h2:text("Mi lista"))', { timeout: 8000 });
   const server = await page.evaluate(() => window.noctraCloud.request('/api/profile/data'));
   assert.deepEqual(server.favorites, [id]);
-  await page.evaluate(() => window.noctraProfiles.switchProfile());
-  await page.waitForSelector('#noctra-profiles .hp-tile');
+  await openChooser();
   await page.click('#noctra-profiles .hp-tile:has-text("ana")');
   await loggedIn();
   assert.equal(await page.locator('.hbo-rail:has(h2:text("Mi lista"))').count(), 0);
@@ -454,18 +474,18 @@ await step('el orden y el género elegidos se recuerdan al recargar', async () =
   await loggedIn();
   assert.equal(await page.inputValue('#sort'), 'az');
 });
-await step('tema claro y tamaño de letra desde el perfil', async () => {
+await step('sin opción de tema; tamaño de letra y portadas con su color desde el perfil', async () => {
   await page.click('.antoo-profile-trigger');
   await page.waitForSelector('#antoo-profile-dialog[open] .ux-appearance');
-  await page.click('.ux-appearance button[data-value="light"]');
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+  assert.equal(await page.locator('.ux-appearance button[data-value="light"]').count(), 0, 'ya no se puede cambiar de tema');
   await page.click('.ux-appearance button[data-value="lg"]');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.font), 'lg');
-  await shot('12-light');
+  await shot('12-font');
   await page.reload({ waitUntil: 'domcontentloaded' });
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.font), 'lg');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme || ''), '');
   await loggedIn();
-  // Tema claro: las portadas deben verse con su color real (el contenido visual no se invierte), no solo la interfaz.
+  // Las portadas deben verse con su color real.
   const colorAt = async (x, y) => {
     const buf = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } });
     return page.evaluate(async b64 => {
@@ -488,17 +508,19 @@ await step('tema claro y tamaño de letra desde el perfil', async () => {
   const REAL = [139, 108, 214];
   // Margen amplio: sobre la portada hay degradados; una inversión equivocada cambiaría el color por completo.
   const near = (got, want = REAL) => got.every((v, i) => Math.abs(v - want[i]) <= 32);
+  // Bajo los degradados oscuros de la portada grande solo se comprueba que siga siendo morada (invertida sería verdosa).
+  const purple = c => c[2] > c[0] && c[2] > c[1] && c[2] > 100;
   await page.evaluate(() => document.querySelector('button.nav[data-page="home"]')?.click());
   await page.waitForTimeout(600);
-  await shot('12b-light-home');
+  await shot('12b-home');
   const rail = await centerColor('#hbo-rails .hbo-art img');
-  assert.ok(near(rail), 'portada de la fila con color cambiado en el tema claro: ' + rail);
-  await shot('12c-light-rails');
+  assert.ok(near(rail), 'portada de la fila con color cambiado : ' + rail);
+  await shot('12c-rails');
   await page.evaluate(() => window.scrollTo(0, 0));
   const heroBox = await page.locator('.hero .abyss-hero-backdrop').first().boundingBox();
   const heroColor = await colorAt(heroBox.x + heroBox.width * 0.85, heroBox.y + heroBox.height * 0.4);
-  assert.ok(near(heroColor), 'imagen del carrusel principal con color cambiado en el tema claro: ' + heroColor);
-  // Vista previa y búsqueda también en tema claro.
+  assert.ok(purple(heroColor), 'imagen del carrusel principal con color cambiado : ' + heroColor);
+  // Vista previa y búsqueda.
   {
     await page.locator('.hbo-tile').nth(2).scrollIntoViewIfNeeded();
     let shown = false;
@@ -510,20 +532,20 @@ await step('tema claro y tamaño de letra desde el perfil', async () => {
       await page.waitForTimeout(1000);
       shown = (await page.locator('.ux-preview:not([hidden]) .ux-preview-play').count()) > 0;
     }
-    assert.ok(shown, 'la vista previa no apareció en el tema claro');
-    await shot('12f-light-preview');
+    assert.ok(shown, 'la vista previa no apareció ');
+    await shot('12f-preview');
     const pv = await page.locator('.ux-preview-art img').first().boundingBox();
     const previewColor = await colorAt(pv.x + pv.width / 2, pv.y + pv.height / 2);
-    assert.ok(near(previewColor), 'imagen de la vista previa con color cambiado en el tema claro: ' + previewColor);
+    assert.ok(near(previewColor), 'imagen de la vista previa con color cambiado : ' + previewColor);
     await page.mouse.move(5, 5);
     await page.waitForSelector('.ux-preview', { state: 'hidden', timeout: 5000 });
     await page.keyboard.press('/');
     await page.keyboard.type('pelicula', { delay: 20 });
     await page.waitForSelector('.ux-suggest-item', { timeout: 5000 });
-    await shot('12g-light-search');
+    await shot('12g-search');
     const th = await page.locator('.ux-suggest-thumb img').first().boundingBox();
     const thumbColor = await colorAt(th.x + th.width / 2, th.y + th.height / 2);
-    assert.ok(near(thumbColor), 'miniatura de la búsqueda con color cambiado en el tema claro: ' + thumbColor);
+    assert.ok(near(thumbColor), 'miniatura de la búsqueda con color cambiado : ' + thumbColor);
     await page.fill('#search', '');
     await page.keyboard.press('Escape');
   }
@@ -531,26 +553,57 @@ await step('tema claro y tamaño de letra desde el perfil', async () => {
   await page.evaluate(() => document.querySelector('button.nav[data-page="library"]')?.click());
   await page.waitForSelector('#real-grid .movie-card .poster img');
   await page.waitForTimeout(500);
-  await shot('12d-light-library');
+  await shot('12d-library');
   const grid = await centerColor('#real-grid .movie-card .poster img');
-  assert.ok(near(grid), 'portada de la biblioteca con color cambiado en el tema claro: ' + grid);
+  assert.ok(near(grid), 'portada de la biblioteca con color cambiado : ' + grid);
   await page.click('#real-grid .movie-card');
   await page.waitForSelector('.hbo-page-backdrop');
   await page.waitForTimeout(400);
-  await shot('12e-light-detail');
+  await shot('12e-detail');
   assert.equal(await page.locator('.hbo-chip', { hasText: /^(4K|HD)/ }).count(), 0, 'la calidad ya no se muestra');
   const detailBox = await page.locator('.hbo-page-backdrop').first().boundingBox();
   const detail = await colorAt(detailBox.x + detailBox.width * 0.85, detailBox.y + detailBox.height * 0.35);
-  assert.ok(near(detail), 'portada del detalle con color cambiado en el tema claro: ' + detail);
+  assert.ok(purple(detail), 'portada del detalle con color cambiado : ' + detail);
   await page.click('.hbo-page-close');
   await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 5000 });
   await page.waitForFunction(() => !/\/peliculas\//.test(location.pathname), null, { timeout: 5000 });
   await page.evaluate(() => {
-    localStorage.setItem('noctra2.ui.theme', 'dark');
     localStorage.setItem('noctra2.ui.font', 'md');
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await loggedIn();
+});
+await step('al recargar en Series se siguen viendo las series (sin «No hay títulos»)', async () => {
+  await page.evaluate(() => document.querySelector('button.nav[data-page="library"]')?.click());
+  // Un género elegido en Películas no debe arrastrarse a Series (ni antes ni después de recargar).
+  await page.evaluate(() => document.querySelector('#filters [data-genre="Acción"]')?.click());
+  await page.evaluate(() => document.querySelector('.media-tabs [data-kind="series"]')?.click());
+  await page.waitForSelector('#real-grid .movie-card');
+  assert.match(await page.evaluate(() => location.pathname), /\/series$/);
+  // Cambiar el orden dentro de Series no debe vaciar la lista.
+  await page.selectOption('#sort', 'az');
+  await page.waitForTimeout(300);
+  assert.ok((await page.locator('#real-grid .movie-card').count()) > 0, 'al cambiar el orden en Series la lista quedó vacía');
+  for (let i = 0; i < 3; i++) {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.noctraCloud?.movies?.length > 0 && document.getElementById('auth-loading')?.hidden, null, {
+      timeout: 20000
+    });
+    await page.waitForTimeout(1500);
+    const state = await page.evaluate(() => ({
+      empty: !document.getElementById('empty')?.hidden,
+      cards: document.querySelectorAll('#real-grid .movie-card').length,
+      path: location.pathname
+    }));
+    assert.equal(state.empty, false, 'recarga ' + (i + 1) + ': aparece «No hay títulos» en ' + state.path);
+    assert.ok(state.cards > 0, 'recarga ' + (i + 1) + ': sin series en ' + state.path);
+  }
+  // Al volver a Películas se recupera el género de Películas.
+  await page.evaluate(() => document.querySelector('.media-tabs [data-kind="movies"]')?.click());
+  await page.waitForFunction(() => document.querySelector('#filters [data-genre="Acción"]')?.classList.contains('selected'), null, {
+    timeout: 5000
+  });
+  await page.evaluate(() => document.querySelector('#filters [data-genre="Todas"]')?.click());
 });
 await step('los episodios se pueden marcar como vistos', async () => {
   await page.evaluate(() => document.querySelector('button.nav[data-page="library"]')?.click());
@@ -586,8 +639,7 @@ await step('aviso de conexión cuando se pierde internet', async () => {
   await page.waitForSelector('.ux-offline', { state: 'hidden', timeout: 5000 });
 });
 await step('administrar perfiles: renombrar y eliminar', async () => {
-  await page.evaluate(() => window.noctraProfiles.switchProfile());
-  await page.waitForSelector('#noctra-profiles .hp-tile');
+  await openChooser();
   await page.click('#noctra-profiles .hp-manage');
   await page.click('#noctra-profiles .hp-tile:has-text("Peque")');
   await page.fill('.hp-form input', 'Pequeño');
@@ -713,6 +765,8 @@ await cstep(
     await cpage.fill('#login-username', 'admin');
     await cpage.fill('#login-password', 'nueva-clave-9');
     await cpage.click('#login-submit');
+    await cpage.waitForSelector('#noctra-profiles .hp-tile', { timeout: 15000 });
+    await cpage.click('#noctra-profiles .hp-tile:has-text("admin")');
     await cpage.waitForSelector('#noctra-skeleton .sk-card', { timeout: 8000 });
     if (process.env.E2E_SHOTS) await cpage.screenshot({ path: `${process.env.E2E_SHOTS}/6-skeleton.png` });
     await cpage.waitForFunction(() => document.querySelectorAll('.hbo-tile, .movie-card').length >= 5, null, {
