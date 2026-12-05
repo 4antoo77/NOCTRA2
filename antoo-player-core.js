@@ -40,10 +40,10 @@
   ]);
 
   const SUBTITLE_THEMES = Object.freeze([
-    { id: 'shadow', label: 'Texto con sombra' },
-    { id: 'box', label: 'Fondo semitransparente' },
-    { id: 'outline', label: 'Borde negro cinematográfico' },
-    { id: 'contrast', label: 'Alto contraste (amarillo)' }
+    { id: 'shadow', label: 'Sombra' },
+    { id: 'box', label: 'Fondo' },
+    { id: 'outline', label: 'Contorno' },
+    { id: 'contrast', label: 'Contraste' }
   ]);
 
   const SUBTITLE_POSITIONS = Object.freeze([

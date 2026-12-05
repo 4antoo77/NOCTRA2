@@ -169,8 +169,20 @@
     subLayer.className = 'aup-subtitles';
     subLayer.setAttribute('aria-live', 'off');
     subLayer.hidden = true;
-    const subSpan = document.createElement('span');
-    subLayer.appendChild(subSpan);
+    // Cada línea del diálogo es su propio bloque: así el fondo y el borde se ajustan a cada línea (no a un rectángulo gigante).
+    let subShownText = '';
+    const setSubtitleText = (text) => {
+      const value = String(text || '');
+      if (value === subShownText) return;
+      subShownText = value;
+      if (!value) { subLayer.replaceChildren(); return; }
+      subLayer.replaceChildren(...value.split('\n').map((line) => {
+        const el = document.createElement('span');
+        el.className = 'aup-sub-line';
+        el.textContent = line;
+        return el;
+      }));
+    };
 
     // Barra superior
     const topbar = document.createElement('div');
@@ -518,7 +530,7 @@
     drawerTabs.setAttribute('role', 'tablist');
 
     const TAB_DEFS = [
-      { id: 'playback', label: 'Reproducción' },
+      { id: 'playback', label: 'General' },
       { id: 'subtitles', label: 'Subtítulos' },
       { id: 'av', label: 'Imagen' },
       { id: 'engine', label: 'Motor' }
@@ -544,9 +556,6 @@
       const sec = document.createElement('div');
       sec.className = 'aup-section';
       sec.hidden = def.id !== 'playback';
-      sec.style.display = 'flex';
-      sec.style.flexDirection = 'column';
-      sec.style.gap = '16px';
       drawerBody.appendChild(sec);
       sections[def.id] = sec;
     }
@@ -565,7 +574,7 @@
     speedField.className = 'aup-field';
     speedField.innerHTML = '<div class="aup-field-label"><span>Velocidad</span><span class="aup-field-value" id="aup-speed-val"></span></div>';
     const speedGrid = document.createElement('div');
-    speedGrid.className = 'aup-segmented';
+    speedGrid.className = 'aup-segmented aup-segmented-4';
     const speedBtns = new Map();
     for (const rate of core.SPEED_OPTIONS) {
       const b = document.createElement('button');
@@ -620,47 +629,69 @@
     embeddedSubNote.hidden = true;
     embeddedSubField.append(embeddedSubSelect, embeddedSubNote);
 
+    // Cargar archivo externo: zona con icono (toda ella es clicable)
     const subFileField = document.createElement('div');
-    subFileField.className = 'aup-field';
+    subFileField.className = 'aup-field aup-field-plain';
     const subFileLabel = document.createElement('label');
-    subFileLabel.className = 'aup-file-btn';
-    subFileLabel.textContent = 'Cargar subtítulos externos (.srt, .vtt, .ass, .sub)';
+    subFileLabel.className = 'aup-file-btn aup-dropzone';
+    subFileLabel.innerHTML = '<span class="aup-dropzone-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></span><span class="aup-dropzone-text"><strong>Cargar subtítulos externos</strong><small>Archivos .srt, .vtt, .ass o .sub</small></span>';
     const subFileInput = document.createElement('input');
     subFileInput.type = 'file';
     subFileInput.accept = '.srt,.vtt,.ass,.ssa,.sub';
-    subFileInput.hidden = true;
+    subFileInput.className = 'aup-visually-hidden';
+    subFileInput.setAttribute('aria-label', 'Cargar subtítulos externos (.srt, .vtt, .ass, .sub)');
     subFileLabel.appendChild(subFileInput);
     const subStatusNote = document.createElement('p');
     subStatusNote.className = 'aup-note';
     subStatusNote.textContent = 'Compatible con subtítulos integrados y archivos externos en todos los motores.';
     subFileField.append(subFileLabel, subStatusNote);
 
+    // Interruptor de subtítulos
     const subToggleField = document.createElement('div');
-    subToggleField.className = 'aup-field';
+    subToggleField.className = 'aup-field aup-field-plain';
     const subToggleBtn = document.createElement('button');
     subToggleBtn.type = 'button';
-    subToggleBtn.className = 'aup-seg-btn' + (subEnabled ? ' is-active' : '');
-    subToggleBtn.textContent = subEnabled ? 'Subtítulos activados' : 'Subtítulos desactivados';
+    subToggleBtn.className = 'aup-switch-row';
+    subToggleBtn.setAttribute('role', 'switch');
+    subToggleBtn.innerHTML = '<span class="aup-switch-text"><strong>Mostrar subtítulos</strong><small></small></span><span class="aup-switch-track" aria-hidden="true"><span class="aup-switch-thumb"></span></span>';
+    const subToggleState = subToggleBtn.querySelector('small');
+    const paintSubToggle = () => {
+      subToggleBtn.classList.toggle('is-on', subEnabled);
+      subToggleBtn.setAttribute('aria-checked', String(Boolean(subEnabled)));
+      subToggleState.textContent = subEnabled ? 'Activados' : 'Desactivados';
+    };
+    paintSubToggle();
     subToggleField.appendChild(subToggleBtn);
 
+    // Vista previa: una escena con dos líneas, con el tamaño, estilo y posición elegidos
     const subPreviewBox = document.createElement('div');
     subPreviewBox.className = 'aup-sub-preview';
     subPreviewBox.setAttribute('aria-hidden', 'true');
-    const subPreviewSpan = document.createElement('span');
-    subPreviewSpan.textContent = 'Vista previa de subtítulos';
-    subPreviewBox.appendChild(subPreviewSpan);
+    subPreviewBox.innerHTML = '<span class="aup-sub-preview-tag">Vista previa</span>';
+    const subPreviewText = document.createElement('div');
+    subPreviewText.className = 'aup-sub-preview-text';
+    const subPreviewLines = ['Así se verán tus subtítulos.', 'Ajústalos a tu gusto.'].map((t) => {
+      const el = document.createElement('span');
+      el.className = 'aup-sub-line';
+      el.textContent = t;
+      subPreviewText.appendChild(el);
+      return el;
+    });
+    subPreviewBox.appendChild(subPreviewText);
 
     const offsetField = document.createElement('div');
     offsetField.className = 'aup-field';
-    offsetField.innerHTML = '<div class="aup-field-label"><span>Sincronización (desfase)</span></div>';
+    offsetField.innerHTML = '<div class="aup-field-label"><span>Sincronización</span><span class="aup-field-hint">Toca el valor para restablecer</span></div>';
     const offsetRow = document.createElement('div');
     offsetRow.className = 'aup-offset-row';
     const offsetMinusHalf = document.createElement('button');
     offsetMinusHalf.type = 'button';
-    offsetMinusHalf.textContent = '−0.5s';
+    offsetMinusHalf.textContent = '−0.5';
+    offsetMinusHalf.setAttribute('aria-label', 'Adelantar subtítulos 0,5 segundos');
     const offsetMinusQuarter = document.createElement('button');
     offsetMinusQuarter.type = 'button';
-    offsetMinusQuarter.textContent = '−0.25s';
+    offsetMinusQuarter.textContent = '−0.25';
+    offsetMinusQuarter.setAttribute('aria-label', 'Adelantar subtítulos 0,25 segundos');
     const offsetDisplay = document.createElement('button');
     offsetDisplay.type = 'button';
     offsetDisplay.className = 'aup-offset-display';
@@ -668,24 +699,29 @@
     offsetDisplay.title = 'Restablecer desfase';
     const offsetPlusQuarter = document.createElement('button');
     offsetPlusQuarter.type = 'button';
-    offsetPlusQuarter.textContent = '+0.25s';
+    offsetPlusQuarter.textContent = '+0.25';
+    offsetPlusQuarter.setAttribute('aria-label', 'Retrasar subtítulos 0,25 segundos');
     const offsetPlusHalf = document.createElement('button');
     offsetPlusHalf.type = 'button';
-    offsetPlusHalf.textContent = '+0.5s';
+    offsetPlusHalf.textContent = '+0.5';
+    offsetPlusHalf.setAttribute('aria-label', 'Retrasar subtítulos 0,5 segundos');
     offsetRow.append(offsetMinusHalf, offsetMinusQuarter, offsetDisplay, offsetPlusQuarter, offsetPlusHalf);
     offsetField.appendChild(offsetRow);
 
     const subSizeField = document.createElement('div');
     subSizeField.className = 'aup-field';
-    subSizeField.innerHTML = '<div class="aup-field-label"><span>Tamaño de subtítulos</span></div>';
+    subSizeField.innerHTML = '<div class="aup-field-label"><span>Tamaño</span></div>';
     const subSizeGrid = document.createElement('div');
     subSizeGrid.className = 'aup-segmented';
+    subSizeGrid.setAttribute('role', 'group');
+    subSizeGrid.setAttribute('aria-label', 'Tamaño de subtítulos');
     const subSizeBtns = new Map();
     for (const sz of core.SUBTITLE_SIZES) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'aup-seg-btn' + ((prefs.subSize || 'md') === sz.id ? ' is-active' : '');
       b.textContent = sz.label;
+      b.setAttribute('aria-pressed', String((prefs.subSize || 'md') === sz.id));
       b.onclick = () => setSubSize(sz.id);
       subSizeGrid.appendChild(b);
       subSizeBtns.set(sz.id, b);
@@ -694,45 +730,67 @@
 
     const subPosField = document.createElement('div');
     subPosField.className = 'aup-field';
-    subPosField.innerHTML = '<div class="aup-field-label"><span>Posición vertical</span></div>';
+    subPosField.innerHTML = '<div class="aup-field-label"><span>Posición</span></div>';
     const subPosGrid = document.createElement('div');
     subPosGrid.className = 'aup-segmented';
+    subPosGrid.setAttribute('role', 'group');
+    subPosGrid.setAttribute('aria-label', 'Posición vertical de subtítulos');
     const subPosBtns = new Map();
     for (const posDef of (core.SUBTITLE_POSITIONS || [])) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'aup-seg-btn' + ((prefs.subPos || 'bottom') === posDef.id ? ' is-active' : '');
       b.textContent = posDef.label;
+      b.setAttribute('aria-pressed', String((prefs.subPos || 'bottom') === posDef.id));
       b.onclick = () => setSubPos(posDef.id);
       subPosGrid.appendChild(b);
       subPosBtns.set(posDef.id, b);
     }
     subPosField.appendChild(subPosGrid);
 
+    // Estilos: cada opción se ve tal como quedará
     const subThemeField = document.createElement('div');
     subThemeField.className = 'aup-field';
-    subThemeField.innerHTML = '<div class="aup-field-label"><span>Estilo visual</span></div>';
-    const subThemeSelect = document.createElement('select');
-    subThemeSelect.className = 'aup-select';
-    subThemeSelect.setAttribute('aria-label', 'Estilo visual de subtítulos');
+    subThemeField.innerHTML = '<div class="aup-field-label"><span>Estilo</span></div>';
+    const subThemeGrid = document.createElement('div');
+    subThemeGrid.className = 'aup-theme-grid';
+    subThemeGrid.setAttribute('role', 'group');
+    subThemeGrid.setAttribute('aria-label', 'Estilo visual de subtítulos');
+    const subThemeBtns = new Map();
     for (const th of core.SUBTITLE_THEMES) {
-      const o = document.createElement('option');
-      o.value = th.id;
-      o.textContent = th.label;
-      if ((prefs.subTheme || 'shadow') === th.id) o.selected = true;
-      subThemeSelect.appendChild(o);
+      const tspec = core.computeSubtitleStyleSpec('md', th.id, 'bottom');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'aup-theme-btn' + ((prefs.subTheme || 'shadow') === th.id ? ' is-active' : '');
+      b.setAttribute('aria-pressed', String((prefs.subTheme || 'shadow') === th.id));
+      b.setAttribute('aria-label', th.label);
+      const sample = document.createElement('span');
+      sample.className = 'aup-theme-sample';
+      const sampleText = document.createElement('span');
+      sampleText.textContent = 'Aa';
+      sampleText.style.color = tspec.color;
+      sampleText.style.background = tspec.bgCss;
+      sampleText.style.textShadow = tspec.textShadow;
+      sample.appendChild(sampleText);
+      const name = document.createElement('span');
+      name.className = 'aup-theme-name';
+      name.textContent = th.label;
+      b.append(sample, name);
+      b.onclick = () => setSubTheme(th.id);
+      subThemeGrid.appendChild(b);
+      subThemeBtns.set(th.id, b);
     }
-    subThemeField.appendChild(subThemeSelect);
+    subThemeField.appendChild(subThemeGrid);
 
     sections.subtitles.append(
       embeddedSubField,
-      subFileField,
       subToggleField,
       subPreviewBox,
-      subSizeField,
       subThemeField,
+      subSizeField,
       subPosField,
-      offsetField
+      offsetField,
+      subFileField
     );
 
     // Tab 3: Imagen y sonido (Relación de aspecto, Brillo, Amplificador de audio)
@@ -1020,6 +1078,14 @@
       ro.observe(mediaLayer);
       cleanups.push(() => ro.disconnect());
     }
+    // El tamaño de los subtítulos sigue el ancho real del reproductor (ventana, pantalla completa o móvil).
+    const syncStageWidth = () => stage.style.setProperty('--aup-cw', `${(stage.clientWidth || 800) / 100}px`);
+    syncStageWidth();
+    if (typeof ResizeObserver === 'function') {
+      const roW = new ResizeObserver(syncStageWidth);
+      roW.observe(stage);
+      cleanups.push(() => roW.disconnect());
+    }
     on(window, 'resize', applyAspectToMedia);
     on(document, 'fullscreenchange', () => setTimeout(applyAspectToMedia, 60));
 
@@ -1085,10 +1151,13 @@
       stage.dataset.subPos = spec.positionId;
 
       // Actualizar vista previa en vivo dentro de Ajustes -> Subtítulos
-      subPreviewSpan.style.fontSize = `${spec.previewPx}px`;
-      subPreviewSpan.style.color = spec.color;
-      subPreviewSpan.style.background = spec.bgCss;
-      subPreviewSpan.style.textShadow = spec.textShadow;
+      subPreviewBox.dataset.pos = spec.positionId;
+      for (const line of subPreviewLines) {
+        line.style.fontSize = `${spec.previewPx}px`;
+        line.style.color = spec.color;
+        line.style.background = spec.bgCss;
+        line.style.textShadow = spec.textShadow;
+      }
 
       // Aplicar también a subtítulos integrados del motor activo (Movi MKV Shadow DOM o Nativo HTML5)
       const hideEmbedded = !subEnabled || externalCues.length > 0;
@@ -1100,6 +1169,7 @@
       savePrefs(prefs);
       for (const [k, btn] of subSizeBtns.entries()) {
         btn.classList.toggle('is-active', k === id);
+        btn.setAttribute('aria-pressed', String(k === id));
       }
       applySubtitleAppearance();
     }
@@ -1109,6 +1179,7 @@
       savePrefs(prefs);
       for (const [k, btn] of subPosBtns.entries()) {
         btn.classList.toggle('is-active', k === id);
+        btn.setAttribute('aria-pressed', String(k === id));
       }
       applySubtitleAppearance();
     }
@@ -1116,19 +1187,21 @@
     function setSubTheme(id) {
       prefs.subTheme = id;
       savePrefs(prefs);
-      subThemeSelect.value = id;
+      for (const [k, btn] of subThemeBtns.entries()) {
+        btn.classList.toggle('is-active', k === id);
+        btn.setAttribute('aria-pressed', String(k === id));
+      }
       applySubtitleAppearance();
     }
 
     function updateSubToggleUI() {
       const activeEmbedded = adapter?.getActiveSubtitleTrackId?.();
       const hasAnyActive = subEnabled && (externalCues.length > 0 || activeEmbedded != null);
-      subToggleBtn.classList.toggle('is-active', subEnabled);
-      subToggleBtn.textContent = subEnabled ? 'Subtítulos activados' : 'Subtítulos desactivados';
+      paintSubToggle();
       ccQuickBtn.classList.toggle('is-active', hasAnyActive);
       if (!subEnabled) {
         subLayer.hidden = true;
-        subSpan.textContent = '';
+        setSubtitleText('');
       }
       applySubtitleAppearance();
     }
@@ -1406,7 +1479,7 @@
       if (subEnabled && externalCues.length && Number.isFinite(cur)) {
         const text = core.getActiveSubtitleText(externalCues, cur, subOffset);
         if (text) {
-          if (subSpan.textContent !== text) subSpan.textContent = text;
+          setSubtitleText(text);
           subLayer.hidden = false;
         } else {
           subLayer.hidden = true;
@@ -2099,7 +2172,7 @@
                   .movi-subtitle-overlay {
                     display: block !important;
                     opacity: 1 !important;
-                    padding-bottom: ${spec.moviPaddingBottom} !important;
+                    padding-bottom: var(--aup-sub-offset, ${spec.moviPaddingBottom}) !important;
                   }
                   .movi-subtitle-block {
                     background: ${spec.bgCss} !important;
@@ -2351,7 +2424,7 @@
         // Desactivar overlay externo si existía para evitar subtítulos duplicados
         externalCues = [];
         subLayer.hidden = true;
-        subSpan.textContent = '';
+        setSubtitleText('');
         subEnabled = true;
         prefs.subEnabled = true;
         savePrefs(prefs);
@@ -2378,7 +2451,6 @@
     boostRange.oninput = () => {
       setAudioBoost(Number(boostRange.value));
     };
-    subThemeSelect.onchange = () => setSubTheme(subThemeSelect.value);
 
     subToggleBtn.onclick = async () => {
       subEnabled = !subEnabled;
