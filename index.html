@@ -10,15 +10,18 @@
   <meta property="og:title" content="ANTOO — Software independiente">
   <meta property="og:description" content="Herramientas digitales, con menos pasos y más claridad.">
   <meta property="og:url" content="https://antooserver.win/">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="color-scheme" content="dark">
   <meta name="robots" content="index,follow">
   <link rel="canonical" href="https://antooserver.win/">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='13' fill='%230d1317'/%3E%3Cpath d='M11 33 24 11l13 22M17 26h14' fill='none' stroke='%23ddf69e' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="preload" href="/assets/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/fonts/fonts.css">
   <title>ANTOO — Software hecho con intención</title>
   <script src="/assets/url-clean.js"></script>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/assets/antoo-icon-192.png">
   <style>
     :root{
       color-scheme:dark;--canvas:#0b1014;--canvas2:#11181d;--card:#151d22;--card2:#182127;
@@ -344,52 +347,7 @@
       <div class="footer-right"><span>© <span id="copyright-year">2026</span> ANTOO</span><a href="#inicio">Volver arriba ↑</a></div>
     </div>
   </footer>
-  <script>
-document.getElementById('copyright-year').textContent=new Date().getFullYear();
-const downloadButton=document.getElementById('download-latest');
-const downloadStatus=document.getElementById('download-status');
-const originalDownloadHTML=downloadButton.innerHTML;
-let downloading=false;
-downloadButton.addEventListener('click',async(event)=>{
-  event.preventDefault();
-  if(downloading)return;
-  downloading=true;
-  if(downloadStatus){downloadStatus.hidden=true;downloadStatus.textContent='';}
-  downloadButton.setAttribute('aria-busy','true');
-  downloadButton.textContent='Buscando la versión actual…';
-  let launched=false;
-  try{
-    const response=await fetch('/antoo-ipa/stable.json',{cache:'no-store'});
-    if(!response.ok) throw new Error('No se pudo consultar la versión actual.');
-    const envelope=await response.json();
-    if(typeof envelope.payload!=='string') throw new Error('El manifiesto de versiones no es válido.');
-    const binary=atob(envelope.payload);
-    const bytes=Uint8Array.from(binary,char=>char.charCodeAt(0));
-    const release=JSON.parse(new TextDecoder().decode(bytes));
-    if(release.product!=='ANTOO IPA'||release.channel!=='stable') throw new Error('El manifiesto no corresponde a ANTOO IPA.');
-    if(release.disabled) throw new Error(release.control_message||'La descarga está temporalmente deshabilitada.');
-    const asset=release.assets?.find(item=>/^ANTOO-IPA-Setup-\d+\.\d+\.\d+-x64\.exe$/.test(item.name||''));
-    if(!asset||typeof asset.browser_download_url!=='string') throw new Error('No se encontró el instalador publicado.');
-    const target=new URL(asset.browser_download_url,location.origin);
-    if(target.protocol!=='https:'||target.origin!==location.origin||!target.pathname.startsWith('/antoo-ipa/')) throw new Error('La dirección de descarga no es válida.');
-    downloadButton.textContent='Abriendo descarga…';
-    launched=true;
-    location.assign(target.href);
-  }catch(error){
-    if(downloadStatus){
-      downloadStatus.textContent=error.message||'No se pudo iniciar la descarga.';
-      downloadStatus.hidden=false;
-    }
-  }finally{
-    const restore=()=>{
-      downloadButton.innerHTML=originalDownloadHTML;
-      downloadButton.removeAttribute('aria-busy');
-      downloading=false;
-    };
-    if(launched)setTimeout(restore,1800);
-    else restore();
-  }
-});
-</script>
+  <script src="/assets/home.js" defer></script>
+  <script src="/assets/sw-register.js" defer></script>
 </body>
 </html>

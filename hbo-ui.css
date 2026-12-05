@@ -1217,3 +1217,9 @@ html body.abyss-noctra #noctra-admin-dialog .admin-card > .admin-note:first-of-t
 html body.abyss-noctra #noctra-admin-dialog .admin-card > summary { padding-left: 0; padding-right: 0; }
 html body.abyss-noctra #noctra-admin-dialog #admin-metadata-slot, html body.abyss-noctra #noctra-admin-dialog #admin-drive-slot { padding: 0 !important; margin: 0 !important; }
 html body.abyss-noctra #noctra-admin-dialog #admin-metadata-slot .admin-note { margin-left: 0; }
+
+/* Estado del sistema (panel de administración) */
+.admin-health { margin-bottom: 18px; }
+.admin-health-list li::before { content: none !important; }
+.admin-health-list li.is-bad strong { color: #ffa9be; }
+.admin-health .admin-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }

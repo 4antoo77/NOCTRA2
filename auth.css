@@ -227,3 +227,14 @@ body.abyss-noctra #antoo-profile-dialog .antoo-profile-jokes{max-width:100%}
   #noctra-admin-dialog .suggestion-admin-row .admin-actions{width:100%}
   #noctra-admin-dialog .suggestion-admin-row .admin-actions button{flex:1 1 auto}
 }
+
+/* Diálogo de cambio de contraseña */
+.noctra-pw-dialog{width:min(440px,calc(100vw - 24px));padding:26px;border:1px solid #bda4f32e;border-radius:16px;background:#16131f;color:#f4edff}
+.noctra-pw-dialog::backdrop{background:#000b}
+.noctra-pw-dialog form{display:grid;gap:14px}
+.noctra-pw-dialog h2{margin:0;font-size:22px}
+.noctra-pw-dialog label{display:grid;gap:6px;font-size:12px;font-weight:600}
+.noctra-pw-dialog input{min-height:46px;font-size:16px;border:1px solid #ffffff26;background:#0c0a13;color:inherit;border-radius:10px;padding:0 12px}
+.noctra-pw-dialog .admin-note{color:#aea0bd;font-size:13px;line-height:1.6;margin:0}
+.noctra-pw-dialog .admin-error{color:#ffa9be;font-size:12px;min-height:17px;margin:0}
+.noctra-pw-dialog .button-row{display:flex;gap:10px;flex-wrap:wrap}

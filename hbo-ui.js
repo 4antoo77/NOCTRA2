@@ -177,7 +177,7 @@
       if (series) window.noctraOpenEpisodes?.(series[0].seriesName, series);
       else if (entry.resume && window.noctraWatchState?.resume) window.noctraWatchState.resume(movie);
       else if (typeof window.openDetail === 'function') window.openDetail(movie);
-      else if (typeof openDetail === 'function') openDetail(movie); // eslint-disable-line no-undef
+      else if (typeof openDetail === 'function') openDetail(movie);
     });
     wrap.append(main);
     if (movie) {
@@ -188,7 +188,7 @@
       play.setAttribute('aria-label', 'Reproducir ' + name); play.innerHTML = ICON.play;
       play.addEventListener('click', e => {
         e.stopPropagation();
-        const detail = () => (typeof openDetail === 'function' ? openDetail(movie) : null); // eslint-disable-line no-undef
+        const detail = () => (typeof openDetail === 'function' ? openDetail(movie) : null);
         window.noctraPlayerFullscreen?.setReturnInfo?.(detail);
         cloud()?.play(movie);
       });
@@ -366,7 +366,7 @@
   if (detail) {
     new MutationObserver(() => {
       let m = null;
-      try { m = typeof active !== 'undefined' ? active : null; } catch { m = null; } // eslint-disable-line no-undef
+      try { m = typeof active !== 'undefined' ? active : null; } catch { m = null; }
       const art = detail.querySelector('.detail-art');
       if (!art || !m || art.dataset.hbo) return;
       art.dataset.hbo = '1';
@@ -624,6 +624,7 @@
     const add = (label, fn, cls) => { const b = el('button', cls || 'secondary', label); b.type = 'button'; b.addEventListener('click', fn); actions.append(b); };
     if (user.role === 'admin') add('Administrar', () => { modal.close(); [...document.querySelectorAll('.noctra-userbar button')].find(b => /Administrar/i.test(b.textContent))?.click(); });
     add('Sugerir un título', () => { modal.close(); $('#suggest-open')?.click(); });
+    add('Cambiar contraseña', () => { modal.close(); cloud()?.changePassword?.(); });
     add('Actualizar página', () => location.reload());
     add('Cerrar sesión', () => cloud()?.logout?.(), 'primary hbo-logout');
     modal.append(actions);
