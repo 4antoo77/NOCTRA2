@@ -4,6 +4,9 @@ import {
   sha256,
   loginPassValid,
   passValid,
+  parseCookies,
+  sessionCookie,
+  SESSION_COOKIE,
   userValid,
   timingSafeEqualStr,
   createPassword,
@@ -29,15 +32,27 @@ export async function ensureUserAvatarColumn(db) {
 export async function getUser(req, db) {
   await ensureUserAvatarColumn(db);
   const header = req.headers.get('Authorization') || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  let token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  let viaCookie = false;
+  if (!token) {
+    token = parseCookies(req.headers.get('Cookie'))[SESSION_COOKIE] || '';
+    viaCookie = !!token;
+  }
   if (!/^[A-Za-z0-9_-]{40,50}$/.test(token)) return null;
   const tokenHash = await sha256(token);
-  return db
+  const user = await db
     .prepare(
       'SELECT u.id,u.username,u.role,u.disabled,u.avatar_url AS avatarUrl,s.token_hash,s.expires_at FROM sessions s JOIN users u ON s.user_id=u.id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled=0'
     )
     .bind(tokenHash, now())
     .first();
+  return user ? { ...user, viaCookie } : null;
+}
+// Con sesión por cookie, las peticiones que modifican datos deben venir del sitio autorizado (anti-CSRF).
+export function csrfBlocked(req, env, me) {
+  if (!me?.viaCookie) return false;
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return false;
+  return req.headers.get('Origin') !== env.PAGES_ORIGIN;
 }
 export const publicUser = u => ({
   id: u.id,
@@ -53,6 +68,7 @@ export function cors(req, env, headers = {}) {
   const origin = req.headers.get('Origin');
   if (origin && origin === env.PAGES_ORIGIN) {
     headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Credentials'] = 'true';
     headers['Vary'] = 'Origin';
     headers['Access-Control-Allow-Methods'] = 'GET,POST,PUT,PATCH,DELETE,OPTIONS';
     headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, Range';
@@ -62,13 +78,13 @@ export function cors(req, env, headers = {}) {
   }
   return headers;
 }
-export async function limiter(db, key) {
+export async function limiter(db, key, max = 6) {
   const t = now();
   const x = await db
     .prepare('SELECT failures,window_start FROM attempts WHERE attempt_key=?')
     .bind(key)
     .first();
-  if (x && x.failures >= 6 && t - x.window_start < 900) return false;
+  if (x && x.failures >= max && t - x.window_start < 900) return false;
   if (x && t - x.window_start >= 900)
     await db.prepare('DELETE FROM attempts WHERE attempt_key=?').bind(key).run();
   return true;
@@ -82,18 +98,28 @@ export async function penalize(db, key) {
     .bind(key, t, t, t, t)
     .run();
 }
-export async function login(db, req) {
+// Límites de intentos fallidos por (IP+usuario), por IP y por usuario, para frenar ataques distribuidos.
+const LOGIN_LIMITS = [6, 30, 20];
+async function loginKeys(req, username) {
+  const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
+  const name = username.toLowerCase();
+  return [await sha256(ip + ':' + name), await sha256('ip:' + ip), await sha256('user:' + name)];
+}
+export async function login(db, req, env = {}) {
   await ensureUserAvatarColumn(db);
-  const { username, password, remember } = await input(req);
+  const { username, password, remember, cookie } = await input(req);
   if (!userValid(username) || !loginPassValid(password)) return fail('Credenciales incorrectas', 401);
-  const key = await sha256((req.headers.get('CF-Connecting-IP') || 'unknown') + ':' + username.toLowerCase());
-  if (!(await limiter(db, key))) return fail('Demasiados intentos. Vuelve a intentarlo en 15 minutos.', 429);
+  const keys = await loginKeys(req, username);
+  for (let i = 0; i < keys.length; i++) {
+    if (!(await limiter(db, keys[i], LOGIN_LIMITS[i])))
+      return fail('Demasiados intentos. Vuelve a intentarlo en 15 minutos.', 429);
+  }
   const u = await db.prepare('SELECT * FROM users WHERE username=?').bind(username).first();
   if (!(await verifyPassword(password, u)) || u.disabled) {
-    await penalize(db, key);
+    for (const k of keys) await penalize(db, k);
     return fail('Credenciales incorrectas', 401);
   }
-  await db.prepare('DELETE FROM attempts WHERE attempt_key=?').bind(key).run();
+  await db.prepare('DELETE FROM attempts WHERE attempt_key=?').bind(keys[0]).run();
   await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now()).run();
   const token = makeToken(),
     th = await sha256(token),
@@ -103,7 +129,36 @@ export async function login(db, req) {
     .prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)')
     .bind(th, u.id, exp)
     .run();
-  return json({ token, user: publicUser(u), expiresAt: exp });
+  const body = { user: publicUser(u), expiresAt: exp, passwordWeak: !passValid(password) };
+  if (cookie === true) {
+    // El token solo viaja en la cookie HttpOnly; el JavaScript de la página nunca lo ve.
+    return json(body, 200, { 'Set-Cookie': sessionCookie(token, lifetime, env) });
+  }
+  return json({ token, ...body });
+}
+export function logoutCookie(env = {}) {
+  return sessionCookie('', 0, env);
+}
+// Cambio de contraseña del propio usuario. Cierra el resto de sus sesiones.
+export async function changePassword(db, req, me) {
+  const v = await input(req);
+  if (!loginPassValid(v.current)) return fail('La contraseña actual es incorrecta.', 403);
+  if (!passValid(v.next)) return fail('La nueva contraseña debe tener entre 8 y 128 caracteres.', 400);
+  if (v.next === v.current) return fail('La nueva contraseña debe ser distinta de la actual.', 400);
+  const key = await sha256('pw:' + me.id);
+  if (!(await limiter(db, key))) return fail('Demasiados intentos. Vuelve a intentarlo en 15 minutos.', 429);
+  const u = await db.prepare('SELECT * FROM users WHERE id=?').bind(me.id).first();
+  if (!(await verifyPassword(v.current, u))) {
+    await penalize(db, key);
+    return fail('La contraseña actual es incorrecta.', 403);
+  }
+  const p = await createPassword(v.next);
+  await db.batch([
+    db.prepare('UPDATE users SET password_hash=?,salt=? WHERE id=?').bind(p.hash, p.salt, me.id),
+    db.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').bind(me.id, me.token_hash),
+    db.prepare('DELETE FROM attempts WHERE attempt_key=?').bind(key)
+  ]);
+  return json({ ok: true });
 }
 export async function setup(db, req, env) {
   const exists = await db.prepare("SELECT 1 FROM users WHERE role='admin' LIMIT 1").first();

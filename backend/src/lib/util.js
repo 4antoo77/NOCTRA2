@@ -71,7 +71,29 @@ export const json = (body, status = 200, headers = {}) =>
       ...headers
     }
   });
-export const fail = (s, code = 400) => json({ error: s }, code);
+export const fail = (s, code = 400, extra = {}) => json({ error: s, ...extra }, code);
+export const SESSION_COOKIE = 'antoo_session';
+export function parseCookies(header) {
+  const out = Object.create(null);
+  for (const part of String(header || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+// Cookie de sesión: HttpOnly (JavaScript no puede leerla, así un XSS no roba la sesión).
+export function sessionCookie(token, maxAge, env = {}) {
+  const parts = [
+    `${SESSION_COOKIE}=${token}`,
+    'Path=/',
+    `Max-Age=${maxAge}`,
+    'HttpOnly',
+    'Secure',
+    'SameSite=Lax'
+  ];
+  if (env.COOKIE_DOMAIN) parts.push(`Domain=${env.COOKIE_DOMAIN}`);
+  return parts.join('; ');
+}
 export async function input(req) {
   const l = Number(req.headers.get('content-length') || 0);
   if (l > 1e6) throw new HttpError(413, 'Solicitud demasiado grande');

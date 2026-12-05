@@ -62,6 +62,30 @@ export async function getDriveAccessToken(env) {
   });
   return pendingDriveToken;
 }
+// Traduce los errores de Google Drive a mensajes claros (con `code` para que la interfaz los muestre).
+export async function driveError(upstream) {
+  let reason = '';
+  try {
+    const body = await upstream.json();
+    reason = body?.error?.errors?.[0]?.reason || body?.error?.status || '';
+  } catch {
+    // Sin cuerpo JSON legible.
+  }
+  const quota = /quota|ratelimit|dailylimit/i.test(reason);
+  if (upstream.status === 404)
+    return fail('El archivo ya no está disponible en Google Drive.', 404, { code: 'DRIVE_NOT_FOUND' });
+  if (quota || upstream.status === 429)
+    return fail(
+      'Google Drive alcanzó su límite de descargas para este archivo. Inténtalo de nuevo en unas horas.',
+      429,
+      { code: 'DRIVE_QUOTA' }
+    );
+  if (upstream.status === 403)
+    return fail('Google Drive no permite leer este archivo. Avisa al administrador.', 403, {
+      code: 'DRIVE_FORBIDDEN'
+    });
+  return fail(`Google Drive no pudo enviar este archivo (${upstream.status}).`, 502, { code: 'DRIVE_ERROR' });
+}
 export async function playMedia(req, env, db, id, url) {
   if (
     !env.GOOGLE_CLIENT_ID ||
@@ -78,7 +102,19 @@ export async function playMedia(req, env, db, id, url) {
   if (!timingSafeEqualStr(expected, sig)) return fail('Firma inválida.', 403);
   const m = await db.prepare('SELECT file_id FROM catalog WHERE id=?').bind(id).first();
   if (!m) return fail('Película inexistente.', 404);
-  let accessToken = await getDriveAccessToken(env);
+  let accessToken;
+  try {
+    accessToken = await getDriveAccessToken(env);
+  } catch (e) {
+    console.error('[ALERT] No se pudo obtener el acceso a Google Drive:', e?.message);
+    return fail(
+      'La reproducción no está disponible por un problema de acceso con Google Drive. Avisa al administrador.',
+      503,
+      {
+        code: 'DRIVE_AUTH'
+      }
+    );
+  }
   const mediaUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(m.file_id)}?alt=media`;
   const range = req.headers.get('Range');
   const fetchUpstream = tok => {
@@ -92,11 +128,7 @@ export async function playMedia(req, env, db, id, url) {
     accessToken = await getDriveAccessToken(env);
     upstream = await fetchUpstream(accessToken);
   }
-  if (!upstream.ok && upstream.status !== 206)
-    return fail(
-      `Google Drive no pudo enviar este archivo (${upstream.status}).`,
-      upstream.status === 403 ? 403 : 502
-    );
+  if (!upstream.ok && upstream.status !== 206) return driveError(upstream);
   const outgoing = new Headers({
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',

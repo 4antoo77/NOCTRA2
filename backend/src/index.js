@@ -11,7 +11,18 @@ import {
   json,
   fail
 } from './lib/util.js';
-import { getUser, publicUser, checkOrigin, cors, login, setup } from './lib/auth.js';
+import {
+  getUser,
+  publicUser,
+  checkOrigin,
+  csrfBlocked,
+  cors,
+  login,
+  logoutCookie,
+  changePassword,
+  setup
+} from './lib/auth.js';
+import { healthReport, runHealthCheck, runBackup, backupEndpoint } from './lib/ops.js';
 import { users, createUser, deleteUser, updateUser } from './lib/users.js';
 import {
   ensureSuggestionTable,
@@ -51,6 +62,7 @@ export {
   metadataSweep,
   metadataReviewList
 };
+const BACKUP_CRON = '0 7 * * *';
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url),
@@ -76,7 +88,8 @@ export default {
         });
       } else if (path === '/api/setup' && request.method === 'POST')
         response = await setup(env.DB, request, env);
-      else if (path === '/api/login' && request.method === 'POST') response = await login(env.DB, request);
+      else if (path === '/api/login' && request.method === 'POST')
+        response = await login(env.DB, request, env);
       else if (path.startsWith('/api/media/') && ['GET', 'HEAD'].includes(request.method))
         response = await playMedia(
           request,
@@ -88,10 +101,13 @@ export default {
       else {
         const me = await getUser(request, env.DB);
         if (!me) response = fail('Inicia sesión.', 401);
+        else if (csrfBlocked(request, env, me)) response = fail('Origen no autorizado', 403);
         else if (path === '/api/me' && request.method === 'GET') response = json({ user: publicUser(me) });
+        else if (path === '/api/me/password' && request.method === 'POST')
+          response = await changePassword(env.DB, request, me);
         else if (path === '/api/logout' && request.method === 'POST') {
           await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(me.token_hash).run();
-          response = json({ ok: true });
+          response = json({ ok: true }, 200, me.viaCookie ? { 'Set-Cookie': logoutCookie(env) } : {});
         } else if (path === '/api/catalog' && request.method === 'GET') response = await getCatalog(env.DB);
         else if (path === '/api/suggestions' && request.method === 'GET') {
           await ensureSuggestionTable(env.DB);
@@ -114,6 +130,10 @@ export default {
         } else if (/^\/api\/admin\/suggestions\/\d+$/.test(path) && request.method === 'PATCH') {
           await ensureSuggestionTable(env.DB);
           response = await updateSuggestion(env.DB, request, Number(path.split('/').pop()));
+        } else if (path === '/api/admin/health' && request.method === 'GET') {
+          response = await healthReport(env.DB, env, url.searchParams.get('refresh') === '1');
+        } else if (path === '/api/admin/backup' && request.method === 'POST') {
+          response = await backupEndpoint(env.DB, env);
         } else if (path === '/api/admin/activity' && request.method === 'GET') {
           await ensureWatchTables(env.DB);
           response = await adminActivity(env.DB, request);
@@ -184,14 +204,26 @@ export default {
   },
   async scheduled(event, env, ctx) {
     if (!env.DB) return;
+    // Cron diario (07:00 UTC): copia de seguridad de D1 en R2. Cron cada 5 min: mantenimiento y metadatos.
+    if (event.cron === BACKUP_CRON) {
+      if (env.BACKUPS) ctx.waitUntil(runBackup(env.DB, env).catch(e => console.error('Backup:', e)));
+      return;
+    }
     ctx.waitUntil(
       (async () => {
-        await env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now()).run();
+        const t = now();
+        await env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(t).run();
+        await env.DB.prepare('DELETE FROM attempts WHERE window_start < ?')
+          .bind(t - 900)
+          .run();
+        // Una vez por hora comprueba Google Drive y avisa si el acceso dejó de funcionar.
+        if (new Date(event.scheduledTime || Date.now()).getUTCMinutes() < 5)
+          await runHealthCheck(env.DB, env).catch(e => console.error('Health check:', e));
         if (!env.TMDB_READ_ACCESS_TOKEN) return;
         await metadataSweep(env.DB, env, 5);
         await syncEpisodeMetadata(env.DB, env, 2);
         await refreshBackdropMetadata(env.DB, env, 3);
-      })().catch(e => console.error('Metadata scheduled sweep:', e))
+      })().catch(e => console.error('Scheduled maintenance:', e))
     );
   }
 };
