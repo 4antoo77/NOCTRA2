@@ -51,13 +51,11 @@
  // «Mi lista» muestra películas y series: al entrar o salir de ella se recalcula lo que hay en pantalla.
  const baseSetPage=setPage;
  setPage=function(p){const before=page;baseSetPage(p);if(p==='list'||before==='list')showLibrary();};
- const oldRender=render;
- render=function(){
-   oldRender();
+ // Al final de cada render() de app.js se agrupan las series. Antes esto era un render envuelto, y los enlaces guardados
+ // a la función original (orden y año) dibujaban Series sin agrupar y salía «No hay títulos en esta sección».
+ window.noctraAfterRender=()=>{
    if(category==='series'||page==='list'||$('#search').value.trim())groupSeries();
  };
- // app.js enlazó el orden y el año a la función render original (sin agrupar series): en Series vaciaban la lista y salía «No hay títulos».
- $('#sort').onchange=()=>render();$('#year-filter').onchange=()=>render();
  function groupSeries(){
    const term=$('#search').value.trim().toLocaleLowerCase('es');
    const searching=Boolean(term);

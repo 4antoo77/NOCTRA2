@@ -62,6 +62,21 @@ for (let e = 1; e <= 3; e++)
     30 + e
   );
 
+// E2E_BIG=1: catálogo parecido al real (varias series con muchos episodios y géneros distintos) para reproducir fallos de datos.
+if (process.env.E2E_BIG) {
+  const series = [['bojack', 76, 'Animación', '2014'], ['the boys', 40, 'Ciencia ficción', '2019'], ['the last of us', 16, 'Drama', '2023']];
+  let n = 100;
+  for (const [name, count, genre, year] of series)
+    for (let e = 1; e <= count; e++) {
+      n++;
+      ins.run('gdrive-' + fid(n), `${name} S01E${String(e).padStart(2, '0')}`, genre, year, 'Serie', 'https://image.tmdb.org/t/p/w500/s' + n + '.jpg', fid(n), name, '', 1080, 1, n);
+    }
+  for (let m = 0; m < 200; m++) {
+    n++;
+    ins.run('gdrive-' + fid(n), 'Peli extra ' + m, ['Acción', 'Animación', 'Terror', 'Comedia', 'Documental'][m % 5], String(2000 + (m % 25)), 'Sinopsis', 'https://image.tmdb.org/t/p/w500/x' + n + '.jpg', fid(n), '', '', 1080, 1, n);
+  }
+}
+
 // --- Servidor del sitio ---
 // E2E_DIST=1 prueba el sitio ya minificado (dist/) en lugar del código fuente.
 let siteRoot = ROOT;
@@ -245,6 +260,26 @@ await step('recargar mantiene la sesión', async () => {
   await page.waitForFunction(() => document.querySelectorAll('.hbo-tile, .movie-card').length >= 5, null, {
     timeout: 20000
   });
+});
+await step('administrador: recargar en Series mantiene las series', async () => {
+  await page.evaluate(() => document.querySelector('button.nav[data-page="library"]')?.click());
+  await page.evaluate(() => document.querySelector('.media-tabs [data-kind="series"]')?.click());
+  await page.waitForSelector('#real-grid .movie-card');
+  for (let i = 0; i < 2; i++) {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.noctraCloud?.movies?.length > 0 && document.getElementById('auth-loading')?.hidden, null, {
+      timeout: 20000
+    });
+    await page.waitForTimeout(1500);
+    const state = await page.evaluate(() => ({
+      empty: !document.getElementById('empty')?.hidden,
+      cards: document.querySelectorAll('#real-grid .movie-card').length,
+      msg: document.querySelector('#empty h3')?.textContent
+    }));
+    assert.equal(state.empty, false, 'admin recarga ' + (i + 1) + ': «' + state.msg + '»');
+    assert.ok(state.cards > 0);
+  }
+  await page.evaluate(() => document.querySelector('button.nav[data-page="home"]')?.click());
 });
 await step('la biblioteca filtra por año y ordena por valoración o año', async () => {
   await page.evaluate(() => document.querySelector('button.nav[data-page="library"]')?.click());
@@ -598,6 +633,22 @@ await step('al recargar en Series se siguen viendo las series (sin «No hay tít
     assert.equal(state.empty, false, 'recarga ' + (i + 1) + ': aparece «No hay títulos» en ' + state.path);
     assert.ok(state.cards > 0, 'recarga ' + (i + 1) + ': sin series en ' + state.path);
   }
+  // Así llega la recarga en producción: la página 404 redirige a /antoopelis/?__route=/antoopelis/series.
+  await page.goto(SITE + '/antoopelis/?__route=' + encodeURIComponent('/antoopelis/series'), { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.noctraCloud?.movies?.length > 0 && document.getElementById('auth-loading')?.hidden, null, {
+    timeout: 20000
+  });
+  await page.waitForTimeout(1500);
+  {
+    const state = await page.evaluate(() => ({
+      empty: !document.getElementById('empty')?.hidden,
+      cards: document.querySelectorAll('#real-grid .movie-card').length,
+      path: location.pathname,
+      msg: document.querySelector('#empty h3')?.textContent
+    }));
+    assert.equal(state.empty, false, 'redirección 404: aparece «' + state.msg + '» en ' + state.path);
+    assert.ok(state.cards > 0);
+  }
   // Al volver a Películas se recupera el género de Películas.
   await page.evaluate(() => document.querySelector('.media-tabs [data-kind="movies"]')?.click());
   await page.waitForFunction(() => document.querySelector('#filters [data-genre="Acción"]')?.classList.contains('selected'), null, {
@@ -793,6 +844,27 @@ await cstep('recargar mantiene la sesión gracias a la cookie', async () => {
   await cpage.waitForFunction(() => document.querySelectorAll('.hbo-tile, .movie-card').length >= 5, null, {
     timeout: 20000
   });
+});
+await cstep('con sesión por cookie, recargar en Series mantiene las series', async () => {
+  await cpage.evaluate(() => document.querySelector('button.nav[data-page="library"]')?.click());
+  await cpage.evaluate(() => document.querySelector('.media-tabs [data-kind="series"]')?.click());
+  await cpage.waitForSelector('#real-grid .movie-card');
+  for (let i = 0; i < 2; i++) {
+    await cpage.reload({ waitUntil: 'domcontentloaded' });
+    await cpage.waitForFunction(() => window.noctraCloud?.movies?.length > 0 && document.getElementById('auth-loading')?.hidden, null, {
+      timeout: 20000
+    });
+    await cpage.waitForTimeout(1500);
+    const state = await cpage.evaluate(() => ({
+      empty: !document.getElementById('empty')?.hidden,
+      cards: document.querySelectorAll('#real-grid .movie-card').length,
+      msg: document.querySelector('#empty h3')?.textContent,
+      path: location.pathname,
+      cat: window.noctraMediaCategory
+    }));
+    assert.equal(state.empty, false, 'cookie recarga ' + (i + 1) + ': «' + state.msg + '» ' + JSON.stringify(state));
+    assert.ok(state.cards > 0);
+  }
 });
 await cstep('cerrar sesión borra la cookie', async () => {
   await cpage.evaluate(() => window.noctraCloud.logout());
