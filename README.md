@@ -141,7 +141,6 @@ Cada cuenta puede tener hasta **5 perfiles** (nombre + avatar). Cada perfil guar
 | Visto / pendiente, temporada completa | Detalle, episodios |
 | Búsqueda con sugerencias (título, serie, género, año, sinopsis). Atajo **/** | Cabecera |
 | Vista previa al pasar el mouse (solo con ratón) | Fichas |
-| Insignias de calidad (HD / 4K) según la resolución del archivo | Fichas y detalle |
 | Orden, género y año se recuerdan por perfil · «Últimas añadidas» usa la fecha real | Películas |
 | Tema (oscuro / claro / automático) y tamaño de letra | Perfil → Apariencia |
 | Siguiente episodio automático (10 s, cancelable), **Saltar intro** (+85 s) y ayuda de atajos (`?`) | Reproductor |

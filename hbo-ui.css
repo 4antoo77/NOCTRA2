@@ -1228,23 +1228,23 @@ html body.abyss-noctra #noctra-admin-dialog #admin-metadata-slot .admin-note { m
 
 /* ═══════════ Mejoras de interfaz (ux.js, perfiles, vistos, reanudar) ═══════════ */
 
-/* Fichas: reanudar, visto, calidad, quitar */
+/* Fichas: reanudar, visto, quitar */
 .hbo-resume-badge {
   position: absolute; left: 8px; bottom: 12px; z-index: 5; display: inline-flex; align-items: center; gap: 6px;
   padding: 4px 10px 4px 7px; border-radius: 999px; background: rgba(0, 0, 0, .72); color: #fff; font: 600 12px/1 var(--hb-font);
   backdrop-filter: blur(6px);
 }
 .hbo-resume-badge svg { width: 13px; height: 13px; }
+/* Al pasar el mouse (o con foco) el título y el tiempo restante ocupan ese sitio: la insignia se oculta para no tapar el texto. */
+.hbo-resume-badge, .hbo-seen { transition: opacity .15s ease; }
+.hbo-tile:focus-within .hbo-resume-badge { opacity: 0; }
+@media (hover: hover) and (pointer: fine) { .hbo-tile:hover .hbo-resume-badge { opacity: 0; } }
 .hbo-tile--resume .hbo-art .noctra-card-progress { height: 5px; }
 .hbo-seen {
   position: absolute; left: 8px; top: 8px; z-index: 5; display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px 3px 6px;
   border-radius: 999px; background: rgba(20, 150, 90, .92); color: #fff; font: 700 11px/1 var(--hb-font);
 }
 .hbo-seen svg { width: 13px; height: 13px; }
-.hbo-quality {
-  position: absolute; right: 8px; bottom: 10px; z-index: 5; padding: 2px 6px; border-radius: 4px; background: rgba(0, 0, 0, .68);
-  border: 1px solid rgba(255, 255, 255, .5); color: #fff; font: 700 10px/1.3 var(--hb-font); letter-spacing: .04em;
-}
 .hbo-mini--drop { border-color: rgba(255, 255, 255, .45); }
 .hbo-seen-btn.is-on, .hbo-seen-btn[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; }
 .noctra-seen-badge {
@@ -1363,31 +1363,27 @@ html[data-font="sm"] body { zoom: .92; }
 html[data-font="lg"] body { zoom: 1.12; }
 html[data-font="xl"] body { zoom: 1.25; }
 
-/* Tema claro (experimental): invierte la interfaz y vuelve a invertir imágenes y video para que se vean normales */
+/* Tema claro: se invierte toda la interfaz y se vuelve a invertir SOLO el contenido visual (imágenes y video) para que se vea normal.
+ * Regla de oro: contra-invertir únicamente los elementos finales (img, video…), nunca sus contenedores; si no, un contenedor y su imagen
+ * se anulan entre sí y la portada sale invertida. Va con !important porque otras reglas de la interfaz fijan «filter: none» en portadas. */
 html[data-theme="light"] { filter: invert(1) hue-rotate(180deg); background: #fff; }
-html[data-theme="light"] dialog:not(#player), html[data-theme="light"] .ux-suggest, html[data-theme="light"] .ux-preview,
-html[data-theme="light"] .ux-install, html[data-theme="light"] .hp-screen { filter: invert(1) hue-rotate(180deg); }
-html[data-theme="light"] img, html[data-theme="light"] video, html[data-theme="light"] canvas,
-html[data-theme="light"] picture, html[data-theme="light"] svg image,
-html[data-theme="light"] .hero-image, html[data-theme="light"] .abyss-hero-backdrop,
-html[data-theme="light"] .hbo-page-backdrop, html[data-theme="light"] .detail-art,
-html[data-theme="light"] .hp-avatar, html[data-theme="light"] .ux-preview-art,
-html[data-theme="light"] .ux-suggest-thumb, html[data-theme="light"] #player,
-html[data-theme="light"] .hbo-resume-badge, html[data-theme="light"] .hbo-seen, html[data-theme="light"] .hbo-quality,
-html[data-theme="light"] .noctra-seen-badge { filter: invert(1) hue-rotate(180deg); }
+html[data-theme="light"] dialog:not(#player) { filter: invert(1) hue-rotate(180deg); }
+html[data-theme="light"] :is(img, video, canvas, picture, svg image) { filter: invert(1) hue-rotate(180deg) !important; }
+/* Avatares con emoji e insignias sobre la portada (sin imagen dentro): conservan su color y su texto blanco. */
+html[data-theme="light"] :is(.hp-avatar:not(:has(img)), .hbo-seen, .hbo-resume-badge, .noctra-seen-badge) { filter: invert(1) hue-rotate(180deg); }
+/* Las sombras negras se invertirían en un halo blanco: se definen en blanco para que, al invertir, salgan oscuras. */
+html[data-theme="light"] .ux-preview { box-shadow: 0 24px 60px rgba(255, 255, 255, .5), 0 0 0 1px rgba(255, 255, 255, .3); }
+html[data-theme="light"] :is(.ux-suggest, .ux-install) { box-shadow: 0 18px 50px rgba(255, 255, 255, .45); }
+html[data-theme="light"] .hbo-tile:hover .hbo-art, html[data-theme="light"] .hbo-tile-main:focus-visible .hbo-art { box-shadow: 0 14px 34px rgba(255, 255, 255, .5), 0 0 0 1px rgba(255, 255, 255, .28); }
 @media (prefers-color-scheme: light) {
   html[data-theme="auto"] { filter: invert(1) hue-rotate(180deg); background: #fff; }
-  html[data-theme="auto"] dialog:not(#player), html[data-theme="auto"] .ux-suggest, html[data-theme="auto"] .ux-preview,
-  html[data-theme="auto"] .ux-install, html[data-theme="auto"] .hp-screen { filter: invert(1) hue-rotate(180deg); }
-  html[data-theme="auto"] img, html[data-theme="auto"] video, html[data-theme="auto"] canvas,
-  html[data-theme="auto"] picture, html[data-theme="auto"] svg image,
-  html[data-theme="auto"] .hero-image, html[data-theme="auto"] .abyss-hero-backdrop,
-  html[data-theme="auto"] .hbo-page-backdrop, html[data-theme="auto"] .detail-art,
-  html[data-theme="auto"] .hp-avatar, html[data-theme="auto"] .ux-preview-art,
-  html[data-theme="auto"] .ux-suggest-thumb, html[data-theme="auto"] #player,
-  html[data-theme="auto"] .hbo-resume-badge, html[data-theme="auto"] .hbo-seen, html[data-theme="auto"] .hbo-quality,
-  html[data-theme="auto"] .noctra-seen-badge { filter: invert(1) hue-rotate(180deg); }
+  html[data-theme="auto"] dialog:not(#player) { filter: invert(1) hue-rotate(180deg); }
+  html[data-theme="auto"] :is(img, video, canvas, picture, svg image) { filter: invert(1) hue-rotate(180deg) !important; }
+  html[data-theme="auto"] :is(.hp-avatar:not(:has(img)), .hbo-seen, .hbo-resume-badge, .noctra-seen-badge) { filter: invert(1) hue-rotate(180deg); }
+  html[data-theme="auto"] .ux-preview { box-shadow: 0 24px 60px rgba(255, 255, 255, .5), 0 0 0 1px rgba(255, 255, 255, .3); }
+  html[data-theme="auto"] :is(.ux-suggest, .ux-install) { box-shadow: 0 18px 50px rgba(255, 255, 255, .45); }
+  html[data-theme="auto"] .hbo-tile:hover .hbo-art, html[data-theme="auto"] .hbo-tile-main:focus-visible .hbo-art { box-shadow: 0 14px 34px rgba(255, 255, 255, .5), 0 0 0 1px rgba(255, 255, 255, .28); }
 }
 
 /* El texto de las insignias va como contenido CSS: es decorativo y su significado ya está en el aria-label de la ficha */
-.hbo-resume-badge::after, .hbo-seen::after, .hbo-quality::after { content: attr(data-text); }
+.hbo-resume-badge::after, .hbo-seen::after { content: attr(data-text); }

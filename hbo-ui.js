@@ -163,12 +163,6 @@
     return x ? 'T' + x[1] + ' · E' + x[2] : '';
   };
 
-  // Insignia de calidad según la altura del archivo publicado.
-  function qualityBadge(m) {
-    const h = Number(m?.height) || 0;
-    return h >= 2000 ? '4K' : h >= 1000 ? 'HD' : h >= 700 ? 'HD 720' : '';
-  }
-
   function tile(entry, wide) {
     const { movie, series } = entry;
     const wrap = document.createElement('div');
@@ -227,13 +221,16 @@
       seen.dataset.text = 'Visto';
       main.querySelector('.hbo-art').append(seen);
     }
-    const q = movie ? qualityBadge(movie) : '';
-    if (q && !entry.resume) {
-      const qb = document.createElement('span');
-      qb.className = 'hbo-quality';
-      qb.setAttribute('aria-hidden', 'true');
-      qb.dataset.text = q;
-      main.querySelector('.hbo-art').append(qb);
+    // Al apuntar con el mouse o con el foco se calienta el reproductor, así «Reanudar» arranca antes.
+    if (movie) {
+      let warmed = false;
+      const warm = () => {
+        if (warmed) return;
+        warmed = true;
+        window.antooUniversalPlayer?.preload?.(movie);
+      };
+      main.addEventListener('pointerenter', warm, { once: true });
+      main.addEventListener('focus', warm, { once: true });
     }
     main.addEventListener('click', () => {
       if (series) window.noctraOpenEpisodes?.(series[0].seriesName, series);
@@ -502,7 +499,7 @@
       const quality = Array.isArray(m.variants) && m.variants.length ? (m.variants.length + 1) + ' versiones' : '';
       const copy = [];
       if (title) copy.push(title);
-      copy.push(chips([m.year && String(m.year), rating && { text: rating, cls: 'is-rating' }, fmtDuration(m.duration), m.genre && m.genre !== 'Otros' ? m.genre : '', qualityBadge(m), quality]));
+      copy.push(chips([m.year && String(m.year), rating && { text: rating, cls: 'is-rating' }, fmtDuration(m.duration), m.genre && m.genre !== 'Otros' ? m.genre : '', quality]));
       if (desc) { desc.classList.add('hbo-clamp'); copy.push(desc); }
       if (row) copy.push(row);
       const hero = pageHero(wide, copy);

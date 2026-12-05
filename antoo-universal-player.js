@@ -1610,7 +1610,9 @@
 
       if ((prefs.audioBoost || 100) > 100) applyNativeBoost(prefs.audioBoost);
 
-      video.src = url;
+      // Al reanudar, el navegador pide directamente el tramo guardado (fragmento #t=): no descarga el inicio para luego saltar.
+      video.preload = startSec > 10 ? 'auto' : 'metadata';
+      video.src = startSec > 10 ? url + '#t=' + Math.floor(startSec) : url;
       video.load();
       applyAspectToMedia();
 
@@ -2769,9 +2771,22 @@
     return sessionController;
   }
 
+  // Calienta el motor que hará falta (el de MKV es un módulo grande de la red) antes de pulsar «Reproducir»/«Reanudar».
+  function preload(media = {}) {
+    try {
+      const core = getCore();
+      if (!core) return;
+      const order = core.chooseEngineOrder({ ...media }, loadPrefs().preferredEngine || 'auto', core.detectCapabilities());
+      if (order[0] === 'movi') void loadMoviModule().catch(() => {});
+    } catch {
+      /* solo es una optimización */
+    }
+  }
+
   window.antooUniversalPlayer = {
     play,
     stop,
+    preload,
     get active() { return Boolean(activeSession); },
     get engine() { return activeSession?.engine || null; },
     get instance() { return activeSession; }
