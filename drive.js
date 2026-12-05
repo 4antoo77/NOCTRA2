@@ -56,6 +56,8 @@
    oldRender();
    if(category==='series'||page==='list'||$('#search').value.trim())groupSeries();
  };
+ // app.js enlazó el orden y el año a la función render original (sin agrupar series): en Series vaciaban la lista y salía «No hay títulos».
+ $('#sort').onchange=()=>render();$('#year-filter').onchange=()=>render();
  function groupSeries(){
    const term=$('#search').value.trim().toLocaleLowerCase('es');
    const searching=Boolean(term);
