@@ -22,12 +22,11 @@ crons = ["*/5 * * * *", "0 7 * * *"]
 [observability]
 enabled = true
 
-# --- Copias de seguridad (opcional) ---
-# 1) npx wrangler r2 bucket create noctra2-backups
-# 2) Quita el # de las tres líneas siguientes y vuelve a desplegar.
-# [[r2_buckets]]
-# binding = "BACKUPS"
-# bucket_name = "noctra2-backups"
+# --- Copias de seguridad diarias de D1 ---
+# El bucket ya está creado (npx wrangler r2 bucket create noctra2-backups).
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "noctra2-backups"
 
 # --- Avisos (opcional) ---
 # npx wrangler secret put ALERT_WEBHOOK_URL   (URL https de Discord/Slack/ntfy)

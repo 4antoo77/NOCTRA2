@@ -101,7 +101,7 @@ Si Drive falla, el usuario ve un mensaje claro: cuota diaria agotada, archivo el
 npx wrangler r2 bucket create noctra2-backups
 ```
 
-Quita el `#` de las tres líneas `[[r2_buckets]]` de `wrangler.toml` y despliega. Cada día a las 07:00 UTC se guarda `backups/AAAA-MM-DD.json` (usuarios, catálogo, metadatos, sugerencias y progreso) y se conservan las últimas 30. También hay un botón *Crear copia ahora* en el panel. Contienen hashes de contraseñas: no hagas público el bucket.
+El binding `[[r2_buckets]]` ya está en `wrangler.toml`; basta desplegar. Cada día a las 07:00 UTC se guarda `backups/AAAA-MM-DD.json` (usuarios, catálogo, metadatos, sugerencias y progreso) y se conservan las últimas 30. También hay un botón *Crear copia ahora* en el panel. Contienen hashes de contraseñas: no hagas público el bucket.
 
 **Restaurar:**
 
