@@ -221,7 +221,7 @@
       const n = Math.round(Number(v));
       return n > 0 ? (n >= 60 ? Math.floor(n / 60) + ' h ' + (n % 60 ? (n % 60) + ' min' : '') : n + ' min').trim() : '';
     };
-    function build(entry) {
+    function build(entry, resuming) {
       const { m } = entry;
       const name = entry.series ? m.seriesTitle || m.seriesName : m.title;
       card.replaceChildren();
@@ -236,11 +236,12 @@
       }
       const body = mk('div', 'ux-preview-body');
       const actions = mk('div', 'ux-preview-actions');
-      const play = mk('button', 'ux-preview-play', '▶ ' + (entry.series ? 'Ver episodios' : 'Reproducir'));
+      const play = mk('button', 'ux-preview-play', '▶ ' + (entry.series ? 'Ver episodios' : resuming ? 'Reanudar' : 'Reproducir'));
       play.type = 'button';
       play.addEventListener('click', () => {
         hide();
         if (entry.series) window.noctraOpenEpisodes?.(m.seriesName, entry.series);
+        else if (resuming && window.noctraWatchState?.resume) window.noctraWatchState.resume(m);
         else {
           window.noctraPlayerFullscreen?.setReturnInfo?.(() => (typeof openDetail === 'function' ? openDetail(m) : null));
           cloud()?.play(m);
@@ -271,12 +272,10 @@
       });
       actions.append(play, save, info);
       const chips = mk('div', 'ux-preview-chips');
-      const h = Number(m.height) || 0;
       [
         m.year && String(m.year),
         Number(m.rating) > 0 ? '★ ' + Number(m.rating).toFixed(1) : '',
         duration(m.duration),
-        h >= 2000 ? '4K' : h >= 1000 ? 'HD' : '',
         entry.series ? entry.series.length + ' episodios' : '',
         m.genre && m.genre !== 'Otros' ? m.genre : ''
       ]
@@ -308,7 +307,7 @@
         const entry = resolve(tile.dataset.key);
         if (!entry || document.querySelector('dialog[open]')) return;
         current = tile;
-        build(entry);
+        build(entry, tile.classList.contains('hbo-tile--resume'));
         place(tile);
       }, 650);
     });

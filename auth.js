@@ -233,8 +233,14 @@
         ||(navigator.maxTouchPoints>1&&matchMedia('(pointer:coarse)').matches);
       // Esperar a que la sesión anterior quede detenida evita dos motores activos
       // durante la carga de la siguiente película o episodio.
-      try{await window.antooUniversalPlayer?.stop?.();}catch(e){console.warn('ANTOO PELIS: no se pudo detener el reproductor universal:',e);}
-      try{await window.antooAVPlayerMain?.stop?.();}catch(e){console.warn('ANTOO PELIS: no se pudo detener AVPlayer antes de reproducir:',e);}
+      // El enlace firmado se pide ya, mientras se detiene la sesión anterior: antes iba después y sumaba su espera.
+      window.antooUniversalPlayer?.preload?.(m);
+      const signing=request('/api/play/'+encodeURIComponent('gdrive-'+fileId),{method:'POST'});
+      signing.catch(()=>{});
+      await Promise.all([
+        Promise.resolve().then(()=>window.antooUniversalPlayer?.stop?.()).catch(e=>console.warn('ANTOO PELIS: no se pudo detener el reproductor universal:',e)),
+        Promise.resolve().then(()=>window.antooAVPlayerMain?.stop?.()).catch(e=>console.warn('ANTOO PELIS: no se pudo detener AVPlayer antes de reproducir:',e))
+      ]);
       if(playId!==playRequest)return;
       const dialog=$('player'),hint=dialog.querySelector('.hint');
       $('player-title').textContent=m.title;
@@ -248,7 +254,7 @@
       if(!dialog.open)dialog.showModal();
       $('retry').onclick=()=>cloudApi.play(m);
       try{
-        const signed=await request('/api/play/'+encodeURIComponent('gdrive-'+fileId),{method:'POST'});
+        const signed=await signing;
         if(playId!==playRequest||!dialog.open)return;
         if(window.antooUniversalPlayer?.play){
           const nextEp=window.noctraWatchState?.getNext?.()||null;
@@ -566,7 +572,7 @@
     if(hero)hero.after(sk);else $('catalog')?.before(sk);
   }
   function userbar(){const box=document.createElement('div');box.className='noctra-userbar';const name=document.createElement('button');name.type='button';name.className='antoo-profile-trigger';const prof=cloudApi.profile;name.append(prof&&window.noctraProfiles?window.noctraProfiles.avatarNode(prof):avatarNode(me.username),document.createTextNode(prof?prof.name:me.username));name.onclick=openProfile;box.append(name);if(me.role==='admin'){const b=document.createElement('button');b.textContent='Administrar';b.onclick=()=>openAdmin();box.append(b);}const exit=document.createElement('button');exit.textContent='Salir';exit.onclick=cloudApi.logout;box.append(exit);document.querySelector('.header-right').append(box);}
-  async function activate(user){me=user;setAvatar(me.username,me.avatarUrl||'');form.reset();$('noctra-login').hidden=true;$('auth-loading').hidden=true;document.body.classList.remove('auth-locked');if(!loaded){await script('profiles.js?v=0e187f06');await window.noctraProfiles?.init(cloudApi);await script('app.js?v=1375dc2c');await script('drive.js?v=7fc5e895');await script('watch-state.js?v=9ed6696a');await script('responsive.js?v=c16e59a9');await script('ux.js?v=5f266333');loaded=true;userbar();
+  async function activate(user){me=user;setAvatar(me.username,me.avatarUrl||'');form.reset();$('noctra-login').hidden=true;$('auth-loading').hidden=true;document.body.classList.remove('auth-locked');if(!loaded){await script('profiles.js?v=0e187f06');await window.noctraProfiles?.init(cloudApi);await script('app.js?v=1375dc2c');await script('drive.js?v=7fc5e895');await script('watch-state.js?v=9ed6696a');await script('responsive.js?v=c16e59a9');await script('ux.js?v=da10a074');loaded=true;userbar();
     document.body.classList.toggle('noctra-admin',me.role==='admin');
     if(me.role!=='admin'){
       document.querySelectorAll('[data-add], #editor, #import, #export, #import-file').forEach(el=>{el.hidden=true;el.disabled=true;});

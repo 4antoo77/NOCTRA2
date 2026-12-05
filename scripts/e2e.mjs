@@ -38,7 +38,7 @@ for (let i = 1; i <= 8; i++)
     i % 2 ? 'Acción' : 'Drama',
     '20' + (10 + i),
     'Sinopsis ' + i,
-    '',
+    'https://image.tmdb.org/t/p/w500/e2e' + i + '.jpg',
     fid(i),
     '',
     '',
@@ -108,7 +108,15 @@ await ctx.route(API + '/**', async route => {
   await route.fulfill({ status: res.status, headers: out, body: Buffer.from(await res.arrayBuffer()) });
 });
 // Recursos externos (CDN de reproductores, TMDB): no son parte de la prueba.
-await ctx.route(/^https:\/\/(cdn\.jsdelivr\.net|image\.tmdb\.org|accounts\.google\.com)\//, r => r.abort());
+await ctx.route(/^https:\/\/(cdn\.jsdelivr\.net|accounts\.google\.com)\//, r => r.abort());
+// Portadas de TMDB: se sirve una imagen de colores para poder comprobar el aspecto (tema claro, insignias, vista previa).
+await ctx.route(/^https:\/\/image\.tmdb\.org\//, r =>
+  r.fulfill({
+    status: 200,
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="500" height="750" viewBox="0 0 500 750"><rect width="500" height="750" fill="#8b6cd6"/><circle cx="250" cy="300" r="110" fill="#8b6cd6"/></svg>'
+  })
+);
 
 const shot = name =>
   process.env.E2E_SHOTS ? page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png` }) : null;
@@ -378,8 +386,11 @@ await step('«Continuar viendo» muestra el tiempo que queda, reanuda y permite 
     .innerText();
   assert.match(text, /Quedan 1 h 30 min/);
   assert.match(await page.locator('.hbo-resume-badge').first().getAttribute('data-text'), /Reanudar · 10:00/);
+  await page.locator('.hbo-tile--resume').first().scrollIntoViewIfNeeded();
   await shot('8-continue');
   await page.locator('.hbo-tile--resume').first().hover();
+  await page.waitForTimeout(400);
+  await shot('8b-continue-hover');
   await page.locator('.hbo-tile--resume .hbo-mini--drop').first().click();
   await page.waitForFunction(() => !document.querySelector('.hbo-tile--resume'), null, { timeout: 8000 });
   const left = await page.evaluate(() => window.noctraCloud.request('/api/watch/progress'));
@@ -453,6 +464,87 @@ await step('tema claro y tamaño de letra desde el perfil', async () => {
   await shot('12-light');
   await page.reload({ waitUntil: 'domcontentloaded' });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+  await loggedIn();
+  // Tema claro: las portadas deben verse con su color real (el contenido visual no se invierte), no solo la interfaz.
+  const colorAt = async (x, y) => {
+    const buf = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } });
+    return page.evaluate(async b64 => {
+      const im = new Image();
+      im.src = 'data:image/png;base64,' + b64;
+      await im.decode();
+      const c = document.createElement('canvas');
+      c.width = c.height = 1;
+      const g = c.getContext('2d');
+      g.drawImage(im, 0, 0);
+      return Array.from(g.getImageData(0, 0, 1, 1).data.slice(0, 3));
+    }, buf.toString('base64'));
+  };
+  const centerColor = async selector => {
+    const loc = page.locator(selector).first();
+    await loc.scrollIntoViewIfNeeded();
+    const box = await loc.boundingBox();
+    return colorAt(box.x + box.width / 2, box.y + box.height * 0.35);
+  };
+  const REAL = [139, 108, 214];
+  // Margen amplio: sobre la portada hay degradados; una inversión equivocada cambiaría el color por completo.
+  const near = (got, want = REAL) => got.every((v, i) => Math.abs(v - want[i]) <= 32);
+  await page.evaluate(() => document.querySelector('button.nav[data-page="home"]')?.click());
+  await page.waitForTimeout(600);
+  await shot('12b-light-home');
+  const rail = await centerColor('#hbo-rails .hbo-art img');
+  assert.ok(near(rail), 'portada de la fila con color cambiado en el tema claro: ' + rail);
+  await shot('12c-light-rails');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const heroBox = await page.locator('.hero .abyss-hero-backdrop').first().boundingBox();
+  const heroColor = await colorAt(heroBox.x + heroBox.width * 0.85, heroBox.y + heroBox.height * 0.4);
+  assert.ok(near(heroColor), 'imagen del carrusel principal con color cambiado en el tema claro: ' + heroColor);
+  // Vista previa y búsqueda también en tema claro.
+  {
+    await page.locator('.hbo-tile').nth(2).scrollIntoViewIfNeeded();
+    let shown = false;
+    for (let attempt = 0; attempt < 6 && !shown; attempt++) {
+      await page.mouse.move(5, 5);
+      await page.waitForTimeout(400);
+      const box = await page.locator('.hbo-tile').nth(2).boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+      await page.waitForTimeout(1000);
+      shown = (await page.locator('.ux-preview:not([hidden]) .ux-preview-play').count()) > 0;
+    }
+    assert.ok(shown, 'la vista previa no apareció en el tema claro');
+    await shot('12f-light-preview');
+    const pv = await page.locator('.ux-preview-art img').first().boundingBox();
+    const previewColor = await colorAt(pv.x + pv.width / 2, pv.y + pv.height / 2);
+    assert.ok(near(previewColor), 'imagen de la vista previa con color cambiado en el tema claro: ' + previewColor);
+    await page.mouse.move(5, 5);
+    await page.waitForSelector('.ux-preview', { state: 'hidden', timeout: 5000 });
+    await page.keyboard.press('/');
+    await page.keyboard.type('pelicula', { delay: 20 });
+    await page.waitForSelector('.ux-suggest-item', { timeout: 5000 });
+    await shot('12g-light-search');
+    const th = await page.locator('.ux-suggest-thumb img').first().boundingBox();
+    const thumbColor = await colorAt(th.x + th.width / 2, th.y + th.height / 2);
+    assert.ok(near(thumbColor), 'miniatura de la búsqueda con color cambiado en el tema claro: ' + thumbColor);
+    await page.fill('#search', '');
+    await page.keyboard.press('Escape');
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() => document.querySelector('button.nav[data-page="library"]')?.click());
+  await page.waitForSelector('#real-grid .movie-card .poster img');
+  await page.waitForTimeout(500);
+  await shot('12d-light-library');
+  const grid = await centerColor('#real-grid .movie-card .poster img');
+  assert.ok(near(grid), 'portada de la biblioteca con color cambiado en el tema claro: ' + grid);
+  await page.click('#real-grid .movie-card');
+  await page.waitForSelector('.hbo-page-backdrop');
+  await page.waitForTimeout(400);
+  await shot('12e-light-detail');
+  assert.equal(await page.locator('.hbo-chip', { hasText: /^(4K|HD)/ }).count(), 0, 'la calidad ya no se muestra');
+  const detailBox = await page.locator('.hbo-page-backdrop').first().boundingBox();
+  const detail = await colorAt(detailBox.x + detailBox.width * 0.85, detailBox.y + detailBox.height * 0.35);
+  assert.ok(near(detail), 'portada del detalle con color cambiado en el tema claro: ' + detail);
+  await page.click('.hbo-page-close');
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 5000 });
+  await page.waitForFunction(() => !/\/peliculas\//.test(location.pathname), null, { timeout: 5000 });
   await page.evaluate(() => {
     localStorage.setItem('noctra2.ui.theme', 'dark');
     localStorage.setItem('noctra2.ui.font', 'md');
