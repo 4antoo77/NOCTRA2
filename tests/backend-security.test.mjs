@@ -248,3 +248,22 @@ test('restaurar: una copia de seguridad se convierte en SQL que reconstruye la b
   assert.equal(fresh.sqlite.prepare('SELECT COUNT(*) AS n FROM users').get().n, 2);
   await assert.rejects(backupToSql({ nope: 1 }), /copia de seguridad/);
 });
+
+test('salud y copias son solo para el administrador', async () => {
+  const { addUser, call } = await setupEnv();
+  await addUser('ana', 'clave-larga-1');
+  await addUser('root', 'clave-larga-2', 'admin');
+  const login = async (u, p) =>
+    (await (await call('POST', '/api/login', { body: { username: u, password: p } })).json()).token;
+  const viewer = { Authorization: 'Bearer ' + (await login('ana', 'clave-larga-1')) };
+  const admin = { Authorization: 'Bearer ' + (await login('root', 'clave-larga-2')) };
+  assert.equal((await call('GET', '/api/admin/health', { headers: viewer })).status, 403);
+  assert.equal((await call('POST', '/api/admin/backup', { headers: viewer })).status, 403);
+  assert.equal((await call('GET', '/api/admin/health', { headers: admin })).status, 200);
+  assert.equal(
+    (await call('POST', '/api/admin/backup', { headers: admin })).status,
+    503,
+    'sin bucket R2 configurado'
+  );
+  assert.equal((await call('GET', '/api/admin/health')).status, 401);
+});

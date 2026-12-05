@@ -168,6 +168,13 @@
       (src ? '<img alt="" loading="lazy" decoding="async" src="' + esc(src) + '">' : '<span class="hbo-art-fallback">' + esc(name) + '</span>') +
       '</span>' +
       '<span class="hbo-tile-info"><strong>' + esc(name) + '</strong><small>' + esc(meta) + '</small></span>';
+    // Imágenes de TMDB en varios tamaños: el navegador descarga solo el que necesita su pantalla.
+    const tileImg = main.querySelector('img');
+    if (tileImg && /^https:\/\/image\.tmdb\.org\//.test(src)) {
+      const widths = wide ? [300, 780] : [342, 500];
+      tileImg.srcset = widths.map(w => tmdbSize(src, 'w' + w) + ' ' + w + 'w').join(', ');
+      tileImg.sizes = wide ? '(max-width: 700px) 70vw, 380px' : '(max-width: 700px) 42vw, 230px';
+    }
     main.querySelector('img')?.addEventListener('error', e => {
       e.target.replaceWith(Object.assign(document.createElement('span'), { className: 'hbo-art-fallback', textContent: name }));
     });

@@ -63,8 +63,14 @@ for (let e = 1; e <= 3; e++)
   );
 
 // --- Servidor del sitio ---
+// E2E_DIST=1 prueba el sitio ya minificado (dist/) en lugar del código fuente.
+let siteRoot = ROOT;
+if (process.env.E2E_DIST) {
+  siteRoot = path.join(ROOT, 'dist');
+  fs.copyFileSync(path.join(ROOT, 'server.mjs'), path.join(siteRoot, 'server.mjs'));
+}
 const server = spawn(process.execPath, ['server.mjs'], {
-  cwd: ROOT,
+  cwd: siteRoot,
   env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1' },
   stdio: 'ignore'
 });
@@ -269,12 +275,150 @@ await step('la contraseña vieja ya no sirve y la nueva sí', async () => {
   assert.equal(await r('1234'), 401);
   assert.equal(await r('nueva-clave-9'), 200);
 });
+await step('la página de inicio de ANTOO carga con su CSP, fuentes locales y script externo', async () => {
+  const home = await ctx.newPage();
+  home.on(
+    'console',
+    m => /Content Security Policy|Refused to/i.test(m.text()) && problems.push('CSP(home): ' + m.text())
+  );
+  home.on('pageerror', e => problems.push('pageerror(home): ' + e.message));
+  await home.goto(SITE + '/', { waitUntil: 'load' });
+  assert.equal(await home.locator('#copyright-year').innerText(), String(new Date().getFullYear()));
+  const fonts = await home.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family.replace(/"/g, ''));
+  });
+  assert.ok(fonts.includes('DM Sans'), 'DM Sans local cargada: ' + fonts.join(','));
+  const manifest = await home.evaluate(() =>
+    fetch(document.querySelector('link[rel=manifest]').href).then(r => r.json())
+  );
+  assert.ok(manifest.icons.some(i => i.type === 'image/png' && i.sizes === '512x512'));
+  await home.close();
+});
 await step('sin errores de JavaScript ni de CSP', async () => {
   assert.deepEqual(
     problems.filter(p => !p.startsWith('step:')),
     []
   );
 });
+
+// --- Escenario 2: API bajo el mismo sitio → sesión por cookie HttpOnly (el JavaScript no ve el token) ---
+console.log('E2E sesión por cookie (api.app.test ↔ app.test)');
+const COOKIE_SITE = `http://app.test:${PORT}`;
+const cookieEnv = { DB, PAGES_ORIGIN: COOKIE_SITE };
+const cookieBrowser = await chromium.launch({ args: [`--host-resolver-rules=MAP app.test 127.0.0.1`] });
+const cctx = await cookieBrowser.newContext({ viewport: { width: 1280, height: 800 } });
+const cpage = await cctx.newPage();
+cpage.on('pageerror', e => problems.push('cookie pageerror: ' + e.message));
+if (process.env.E2E_DEBUG) {
+  cpage.on('console', m => console.log('   [console]', m.text()));
+  cpage.on('requestfailed', r => console.log('   [fail]', r.url(), r.failure()?.errorText));
+  cpage.on(
+    'response',
+    async r =>
+      r.url().includes('api.app.test') &&
+      console.log('   [api]', r.status(), r.url().replace('https://api.app.test', ''))
+  );
+}
+await cctx.route('https://api.app.test/**', async route => {
+  const req = route.request();
+  // Las peticiones simuladas no reciben la cabecera Cookie automáticamente: la armamos desde el almacén del navegador.
+  if (req.url().endsWith('/api/catalog')) await new Promise(r => setTimeout(r, 900)); // para ver el esqueleto de carga
+  const jar = await cctx.cookies('https://api.app.test');
+  const headers = { ...(await req.allHeaders()), origin: COOKIE_SITE, 'cf-connecting-ip': '7.7.7.7' };
+  if (jar.length) headers.cookie = jar.map(c => `${c.name}=${c.value}`).join('; ');
+  const res = await worker.fetch(
+    new Request(req.url(), {
+      method: req.method(),
+      headers,
+      body: ['GET', 'HEAD'].includes(req.method()) ? undefined : req.postData()
+    }),
+    cookieEnv,
+    { waitUntil() {} }
+  );
+  const out = {};
+  res.headers.forEach((v, k) => (out[k] = v));
+  // Playwright no aplica Set-Cookie de respuestas simuladas; lo copiamos al navegador como lo haría Chromium.
+  const setCookie = res.headers.get('set-cookie');
+  if (setCookie) {
+    const [pair, ...attrs] = setCookie.split(';').map(x => x.trim());
+    const [name, value] = [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)];
+    const attr = k => attrs.find(x => x.toLowerCase().startsWith(k.toLowerCase()));
+    const maxAge = Number((attr('Max-Age') || '=1').split('=')[1]);
+    await cctx.addCookies([
+      {
+        name,
+        value,
+        url: 'https://api.app.test',
+        httpOnly: !!attr('HttpOnly'),
+        secure: !!attr('Secure'),
+        sameSite: (attr('SameSite') || '=Lax').split('=')[1],
+        expires: maxAge > 0 ? Math.floor(Date.now() / 1000) + maxAge : 1
+      }
+    ]);
+  }
+  await route.fulfill({ status: res.status, headers: out, body: Buffer.from(await res.arrayBuffer()) });
+});
+await cctx.route(/\/config\.js/, r =>
+  r.fulfill({
+    contentType: 'text/javascript',
+    body: "window.NOCTRA2_CONFIG={API_BASE:'https://api.app.test'};"
+  })
+);
+await cctx.route(/^https:\/\/(cdn\.jsdelivr\.net|image\.tmdb\.org|accounts\.google\.com)\//, r => r.abort());
+const cstep = async (name, fn) => {
+  try {
+    await fn();
+    console.log('  ✓ ' + name);
+  } catch (e) {
+    console.log('  ✗ ' + name + '\n    ' + e.message.split('\n')[0]);
+    problems.push('step: ' + name);
+  }
+};
+await cstep(
+  'login por cookie: no queda ningún token en el almacenamiento ni en document.cookie',
+  async () => {
+    await cpage.goto(COOKIE_SITE + '/antoopelis/', { waitUntil: 'domcontentloaded' });
+    await cpage.waitForSelector('#login-username', { state: 'visible', timeout: 15000 });
+    await cpage.fill('#login-username', 'admin');
+    await cpage.fill('#login-password', 'nueva-clave-9');
+    await cpage.click('#login-submit');
+    await cpage.waitForSelector('#noctra-skeleton .sk-card', { timeout: 8000 });
+    if (process.env.E2E_SHOTS) await cpage.screenshot({ path: `${process.env.E2E_SHOTS}/6-skeleton.png` });
+    await cpage.waitForFunction(() => document.querySelectorAll('.hbo-tile, .movie-card').length >= 5, null, {
+      timeout: 20000
+    });
+    const exposed = await cpage.evaluate(() => ({
+      session: Object.keys(sessionStorage),
+      local: Object.keys(localStorage).filter(k => /token/i.test(k)),
+      cookie: document.cookie
+    }));
+    assert.deepEqual(
+      exposed.session.filter(k => /token/i.test(k)),
+      []
+    );
+    assert.deepEqual(exposed.local, []);
+    assert.ok(!/antoo_session/.test(exposed.cookie), 'la cookie debe ser HttpOnly');
+    const jar = await cctx.cookies();
+    const c = jar.find(x => x.name === 'antoo_session');
+    assert.ok(c && c.httpOnly && c.secure, 'cookie HttpOnly+Secure en el navegador');
+  }
+);
+await cstep('recargar mantiene la sesión gracias a la cookie', async () => {
+  await cpage.reload({ waitUntil: 'domcontentloaded' });
+  await cpage.waitForFunction(() => document.querySelectorAll('.hbo-tile, .movie-card').length >= 5, null, {
+    timeout: 20000
+  });
+});
+await cstep('cerrar sesión borra la cookie', async () => {
+  await cpage.evaluate(() => window.noctraCloud.logout());
+  await cpage.waitForSelector('#login-username', { state: 'visible', timeout: 15000 });
+  assert.equal(
+    (await cctx.cookies()).some(x => x.name === 'antoo_session' && x.value),
+    false
+  );
+});
+await cookieBrowser.close();
 
 await browser.close();
 stop();
