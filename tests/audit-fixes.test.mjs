@@ -133,7 +133,11 @@ test('Backend setup enforces rate limit and rejects wrong BOOTSTRAP_SECRET with 
 
   const req = new Request('https://api.example.com/api/setup', {
     method: 'POST',
-    headers: { Origin: 'https://antooserver.win', 'CF-Connecting-IP': '198.51.100.7', 'Content-Type': 'application/json' },
+    headers: {
+      Origin: 'https://antooserver.win',
+      'CF-Connecting-IP': '198.51.100.7',
+      'Content-Type': 'application/json'
+    },
     body: JSON.stringify({ secret: 'wrong-secret', username: 'admin', password: 'password123' })
   });
   const res = await worker.fetch(req, env, ctx);
@@ -143,7 +147,11 @@ test('Backend setup enforces rate limit and rejects wrong BOOTSTRAP_SECRET with 
   failures = 6;
   const reqLimited = new Request('https://api.example.com/api/setup', {
     method: 'POST',
-    headers: { Origin: 'https://antooserver.win', 'CF-Connecting-IP': '198.51.100.7', 'Content-Type': 'application/json' },
+    headers: {
+      Origin: 'https://antooserver.win',
+      'CF-Connecting-IP': '198.51.100.7',
+      'Content-Type': 'application/json'
+    },
     body: JSON.stringify({ secret: 'correct-secret', username: 'admin', password: 'password123' })
   });
   const limitedRes = await worker.fetch(reqLimited, env, ctx);
@@ -204,7 +212,13 @@ test('Backend metadataStatus counts stale retry and working rows as pending', as
       if (sql.includes('FROM metadata_match')) {
         return {
           results: [
-            { item_key: 'movie:f1', status: 'auto', checked_at: fresh, tmdb_id: 101, payload_json: '{"backdrop":"https://img/a.jpg"}' },
+            {
+              item_key: 'movie:f1',
+              status: 'auto',
+              checked_at: fresh,
+              tmdb_id: 101,
+              payload_json: '{"backdrop":"https://img/a.jpg"}'
+            },
             { item_key: 'movie:f2', status: 'retry', checked_at: stale, tmdb_id: null, payload_json: '{}' },
             { item_key: 'movie:f3', status: 'working', checked_at: stale, tmdb_id: null, payload_json: '{}' },
             { item_key: 'movie:f4', status: 'retry', checked_at: fresh, tmdb_id: null, payload_json: '{}' }
@@ -304,15 +318,21 @@ test('Frontend watch-state.js: readPlayerMetrics supports .duration fallback and
   assert.equal(moviMetrics.duration, 3600);
 
   // 2. AVPlayer style methods (.getCurrentTime() / .getDuration() in ms)
-  const avMetrics = ws.readPlayerMetrics({ getCurrentTime: () => 90000, getDuration: () => 1800000, getStatus: () => 6 }, 1000);
+  const avMetrics = ws.readPlayerMetrics(
+    { getCurrentTime: () => 90000, getDuration: () => 1800000, getStatus: () => 6 },
+    1000
+  );
   assert.equal(avMetrics.position, 90);
   assert.equal(avMetrics.duration, 1800);
 
   // 3. syncFromServer should push dirty offline record, NOT resurrect clean record deleted on server
-  storage.set('noctra2.watch-progress.42', JSON.stringify([
-    { fileId: 'doneOnOtherDevice', position: 600, duration: 1200, updated: 1000, dirty: false },
-    { fileId: 'offlineProgress', position: 300, duration: 1200, updated: 2000, dirty: true }
-  ]));
+  storage.set(
+    'noctra2.watch-progress.42',
+    JSON.stringify([
+      { fileId: 'doneOnOtherDevice', position: 600, duration: 1200, updated: 1000, dirty: false },
+      { fileId: 'offlineProgress', position: 300, duration: 1200, updated: 2000, dirty: true }
+    ])
+  );
 
   await ws.syncFromServer();
   const posts = requests.filter(r => r.opts?.method === 'POST');

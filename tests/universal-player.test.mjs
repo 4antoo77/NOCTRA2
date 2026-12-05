@@ -32,7 +32,10 @@ function loadCore() {
 test('antoo-player-core: extractExtension handles filenames, titles, URLs with query params, and missing extensions', () => {
   const core = loadCore();
   assert.equal(core.extractExtension({ filename: 'Pelicula.2026.1080p.MKV' }), 'mkv');
-  assert.equal(core.extractExtension({ url: 'https://cdn.example.com/stream/video.mp4?token=abc#t=10' }), 'mp4');
+  assert.equal(
+    core.extractExtension({ url: 'https://cdn.example.com/stream/video.mp4?token=abc#t=10' }),
+    'mp4'
+  );
   assert.equal(core.extractExtension({ title: 'Clip.WebM' }), 'webm');
   assert.equal(core.extractExtension({ url: 'https://api.example.com/api/media/gdrive-12345' }), '');
 });
@@ -40,8 +43,12 @@ test('antoo-player-core: extractExtension handles filenames, titles, URLs with q
 test('antoo-player-core: detectCapabilities identifies iOS, Android, Safari, and desktop environments', () => {
   const core = loadCore();
   const iphone = core.detectCapabilities({
-    navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1', maxTouchPoints: 5 },
-    canPlayType: (mime) => mime.includes('mp4') ? 'probably' : ''
+    navigator: {
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+      maxTouchPoints: 5
+    },
+    canPlayType: mime => (mime.includes('mp4') ? 'probably' : '')
   });
   assert.equal(iphone.isIOS, true);
   assert.equal(iphone.isSafari, true);
@@ -50,14 +57,22 @@ test('antoo-player-core: detectCapabilities identifies iOS, Android, Safari, and
   assert.equal(iphone.canPlayWebm, false);
 
   const ipadOS = core.detectCapabilities({
-    navigator: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15', maxTouchPoints: 5 },
+    navigator: {
+      userAgent:
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+      maxTouchPoints: 5
+    },
     canPlayType: () => 'probably'
   });
   assert.equal(ipadOS.isIOS, true);
   assert.equal(ipadOS.isMobile, true);
 
   const android = core.detectCapabilities({
-    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36', maxTouchPoints: 5 },
+    navigator: {
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36',
+      maxTouchPoints: 5
+    },
     canPlayType: () => 'probably'
   });
   assert.equal(android.isAndroid, true);
@@ -72,21 +87,46 @@ test('antoo-player-core: chooseEngineOrder picks optimal engine chain with failo
   const noWasmCaps = { hasWasm: false, canPlayMp4: true, canPlayWebm: true, canPlayMkvNative: false };
 
   // MP4 prefers hardware native first, then movi, then avplayer
-  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mp4' }, 'auto', fullCaps)), ['native', 'movi', 'avplayer']);
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mp4' }, 'auto', fullCaps)), [
+    'native',
+    'movi',
+    'avplayer'
+  ]);
 
   // MKV or Drive proxy URL without extension prefers movi -> avplayer -> native
-  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mkv' }, 'auto', fullCaps)), ['movi', 'avplayer', 'native']);
-  assert.deepEqual(Array.from(core.chooseEngineOrder({ url: 'https://api.example.com/api/media/gdrive-abc' }, 'auto', fullCaps)), ['movi', 'avplayer', 'native']);
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mkv' }, 'auto', fullCaps)), [
+    'movi',
+    'avplayer',
+    'native'
+  ]);
+  assert.deepEqual(
+    Array.from(
+      core.chooseEngineOrder({ url: 'https://api.example.com/api/media/gdrive-abc' }, 'auto', fullCaps)
+    ),
+    ['movi', 'avplayer', 'native']
+  );
 
   // WebM on iOS (no native WebM) falls back to movi -> native -> avplayer
-  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'clip.webm' }, 'auto', iosCaps)), ['movi', 'native', 'avplayer']);
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'clip.webm' }, 'auto', iosCaps)), [
+    'movi',
+    'native',
+    'avplayer'
+  ]);
 
   // Preferred engine goes first while preserving backup engines
-  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mp4' }, 'avplayer', fullCaps)), ['avplayer', 'native', 'movi']);
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mp4' }, 'avplayer', fullCaps)), [
+    'avplayer',
+    'native',
+    'movi'
+  ]);
 
   // No WASM environment falls back cleanly to native only
-  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mkv' }, 'auto', noWasmCaps)), ['native']);
-  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mkv' }, 'movi', noWasmCaps)), ['native']);
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mkv' }, 'auto', noWasmCaps)), [
+    'native'
+  ]);
+  assert.deepEqual(Array.from(core.chooseEngineOrder({ filename: 'movie.mkv' }, 'movi', noWasmCaps)), [
+    'native'
+  ]);
 });
 
 test('antoo-player-core: nextEngineInChain walks failover sequence and ends with null', () => {
@@ -183,7 +223,11 @@ test('watch-state.js exposes getNext and playNext for Universal Player auto-next
     setInterval: () => 1,
     clearInterval: () => {},
     localStorage: { getItem: () => null, setItem() {} },
-    document: { getElementById: () => null, querySelectorAll: () => [], createElement: () => ({ setAttribute() {}, append() {}, style: {} }) },
+    document: {
+      getElementById: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ setAttribute() {}, append() {}, style: {} })
+    },
     window: { addEventListener() {} }
   };
   sandbox.globalThis = sandbox;
@@ -203,39 +247,95 @@ test('watch-state.js exposes getNext and playNext for Universal Player auto-next
 test('antoo-player-core: computeAspectStyle handles contain, cover (same-ratio zoom vs different-ratio fill), fill, 16:9, 21:9, and 4:3', () => {
   const core = loadCore();
 
-  assert.deepEqual({ ...core.computeAspectStyle('contain', 1280, 720, 1920, 1080) }, {
-    width: '100%', height: '100%', objectFit: 'contain', scale: 1, scaleX: 1, scaleY: 1
-  });
+  assert.deepEqual(
+    { ...core.computeAspectStyle('contain', 1280, 720, 1920, 1080) },
+    {
+      width: '100%',
+      height: '100%',
+      objectFit: 'contain',
+      scale: 1,
+      scaleX: 1,
+      scaleY: 1
+    }
+  );
 
   // Same ratio (16:9 video inside 16:9 stage) applies visible 1.24x zoom for cover
-  assert.deepEqual({ ...core.computeAspectStyle('cover', 1280, 720, 1920, 1080) }, {
-    width: '100%', height: '100%', objectFit: 'cover', scale: 1.24, scaleX: 1.24, scaleY: 1.24
-  });
+  assert.deepEqual(
+    { ...core.computeAspectStyle('cover', 1280, 720, 1920, 1080) },
+    {
+      width: '100%',
+      height: '100%',
+      objectFit: 'cover',
+      scale: 1.24,
+      scaleX: 1.24,
+      scaleY: 1.24
+    }
+  );
 
   // Different ratio (21:9 cinema video inside 16:9 stage) fills via object-fit: cover and uniform 1.3333x canvas scale
-  assert.deepEqual({ ...core.computeAspectStyle('cover', 1280, 720, 2560, 1080) }, {
-    width: '100%', height: '100%', objectFit: 'cover', scale: 1, scaleX: 1.3333, scaleY: 1.3333
-  });
+  assert.deepEqual(
+    { ...core.computeAspectStyle('cover', 1280, 720, 2560, 1080) },
+    {
+      width: '100%',
+      height: '100%',
+      objectFit: 'cover',
+      scale: 1,
+      scaleX: 1.3333,
+      scaleY: 1.3333
+    }
+  );
 
   // Stretch fill on 21:9 video inside 16:9 box stretches Y by 1.3333x without cropping X
-  assert.deepEqual({ ...core.computeAspectStyle('fill', 1280, 720, 2560, 1080) }, {
-    width: '100%', height: '100%', objectFit: 'fill', scale: 1, scaleX: 1, scaleY: 1.3333
-  });
+  assert.deepEqual(
+    { ...core.computeAspectStyle('fill', 1280, 720, 2560, 1080) },
+    {
+      width: '100%',
+      height: '100%',
+      objectFit: 'fill',
+      scale: 1,
+      scaleX: 1,
+      scaleY: 1.3333
+    }
+  );
 
   // 4:3 inside 16:9 box narrows width to 75% at full height (scaleX 0.75, scaleY 1)
-  assert.deepEqual({ ...core.computeAspectStyle('4:3', 1280, 720, 1920, 1080) }, {
-    width: '75.00%', height: '100%', objectFit: 'fill', scale: 1, scaleX: 0.75, scaleY: 1
-  });
+  assert.deepEqual(
+    { ...core.computeAspectStyle('4:3', 1280, 720, 1920, 1080) },
+    {
+      width: '75.00%',
+      height: '100%',
+      objectFit: 'fill',
+      scale: 1,
+      scaleX: 0.75,
+      scaleY: 1
+    }
+  );
 
   // 21:9 inside 16:9 box narrows height to ~76.19%
-  assert.deepEqual({ ...core.computeAspectStyle('21:9', 1280, 720, 1920, 1080) }, {
-    width: '100%', height: '76.19%', objectFit: 'cover', scale: 1, scaleX: 1, scaleY: 0.7619
-  });
+  assert.deepEqual(
+    { ...core.computeAspectStyle('21:9', 1280, 720, 1920, 1080) },
+    {
+      width: '100%',
+      height: '76.19%',
+      objectFit: 'cover',
+      scale: 1,
+      scaleX: 1,
+      scaleY: 0.7619
+    }
+  );
 
   // 16:9 inside ultra-wide 21:9 box keeps 16:9 proportions (scaleX 1, scaleY 1 since drawW is already 16:9)
-  assert.deepEqual({ ...core.computeAspectStyle('16:9', 2100, 900, 1920, 1080) }, {
-    width: '76.19%', height: '100%', objectFit: 'fill', scale: 1, scaleX: 1, scaleY: 1
-  });
+  assert.deepEqual(
+    { ...core.computeAspectStyle('16:9', 2100, 900, 1920, 1080) },
+    {
+      width: '76.19%',
+      height: '100%',
+      objectFit: 'fill',
+      scale: 1,
+      scaleX: 1,
+      scaleY: 1
+    }
+  );
 });
 
 test('antoo-player-core: computeBoostedVolume scales base volume by 100%-200% boost and clamps safely', () => {
@@ -254,7 +354,9 @@ test('antoo-player-core: computeBoostedVolume scales base volume by 100%-200% bo
 test('antoo-player-core: decodeSubtitleBuffer decodes UTF-8 and Spanish Windows-1252 SRT files cleanly', () => {
   const core = loadCore();
   // Windows-1252 bytes for "¿Acción, España!" (0xBF, A, c, c, i, 0xF3, n, ',', ' ', E, s, p, a, 0xF1, a, '!')
-  const win1252 = new Uint8Array([0xBF, 0x41, 0x63, 0x63, 0x69, 0xF3, 0x6E, 0x2C, 0x20, 0x45, 0x73, 0x70, 0x61, 0xF1, 0x61, 0x21]);
+  const win1252 = new Uint8Array([
+    0xbf, 0x41, 0x63, 0x63, 0x69, 0xf3, 0x6e, 0x2c, 0x20, 0x45, 0x73, 0x70, 0x61, 0xf1, 0x61, 0x21
+  ]);
   assert.equal(core.decodeSubtitleBuffer(win1252), '¿Acción, España!');
 
   // UTF-8 with accents
@@ -297,7 +399,10 @@ test('antoo-player-core: computeSubtitleStyleSpec returns consistent sizes, them
 test('antoo-player-core & universal-player: tablet detection works, auto-rotation is disabled, and Movi subtitle switching never blocks with prefetchActiveSubtitleStream', () => {
   const core = loadCore();
   const androidTablet = core.detectCapabilities({
-    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36', maxTouchPoints: 5 },
+    navigator: {
+      userAgent: 'Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36',
+      maxTouchPoints: 5
+    },
     canPlayType: () => 'probably'
   });
   assert.equal(androidTablet.isAndroid, true);
@@ -316,6 +421,3 @@ test('antoo-player-core & universal-player: tablet detection works, auto-rotatio
   const playerJsNoComments = playerJs.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.equal(playerJsNoComments.includes('prefetchActiveSubtitleStream('), false);
 });
-
-
-

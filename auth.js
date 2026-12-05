@@ -498,8 +498,24 @@
       finally{submit.disabled=false;}
     };
   }
+  // Esqueleto de carga: filas de tarjetas grises animadas mientras llega el catálogo.
+  function catalogSkeleton(show){
+    let sk=$('noctra-skeleton');
+    if(!show){sk?.remove();return;}
+    if(sk)return;
+    sk=document.createElement('div');sk.id='noctra-skeleton';sk.setAttribute('role','status');sk.setAttribute('aria-label','Cargando catálogo');
+    for(let r=0;r<2;r++){
+      const row=document.createElement('div');row.className='sk-row';
+      const t=document.createElement('div');t.className='sk-title';row.append(t);
+      const rail=document.createElement('div');rail.className='sk-rail';
+      for(let i=0;i<8;i++){const c=document.createElement('div');c.className='sk-card';rail.append(c);}
+      row.append(rail);sk.append(row);
+    }
+    const hero=$('hero');
+    if(hero)hero.after(sk);else $('catalog')?.before(sk);
+  }
   function userbar(){const box=document.createElement('div');box.className='noctra-userbar';const name=document.createElement('button');name.type='button';name.className='antoo-profile-trigger';name.append(avatarNode(me.username),document.createTextNode(me.username));name.onclick=openProfile;box.append(name);if(me.role==='admin'){const b=document.createElement('button');b.textContent='Administrar';b.onclick=()=>openAdmin();box.append(b);}const exit=document.createElement('button');exit.textContent='Salir';exit.onclick=cloudApi.logout;box.append(exit);document.querySelector('.header-right').append(box);}
-  async function activate(user){me=user;setAvatar(me.username,me.avatarUrl||'');form.reset();$('noctra-login').hidden=true;$('auth-loading').hidden=true;document.body.classList.remove('auth-locked');if(!loaded){await script('app.js?v=787af20b');await script('drive.js?v=84a53e36');await script('watch-state.js?v=a3775abd');await script('responsive.js?v=c16e59a9');loaded=true;userbar();
+  async function activate(user){me=user;setAvatar(me.username,me.avatarUrl||'');form.reset();$('noctra-login').hidden=true;$('auth-loading').hidden=true;document.body.classList.remove('auth-locked');if(!loaded){await script('app.js?v=b6899707');await script('drive.js?v=84a53e36');await script('watch-state.js?v=a3775abd');await script('responsive.js?v=c16e59a9');loaded=true;userbar();
     document.body.classList.toggle('noctra-admin',me.role==='admin');
     if(me.role!=='admin'){
       document.querySelectorAll('[data-add], #editor, #import, #export, #import-file').forEach(el=>{el.hidden=true;el.disabled=true;});
@@ -510,8 +526,10 @@
       document.querySelectorAll('.banner .primary, .empty .text-button, header .add-top').forEach(b=>{b.textContent='Ver películas';b.onclick=()=>{document.querySelector('#catalog').scrollIntoView({behavior:'smooth'});};});document.querySelector('.showcase')?.setAttribute('hidden','');
       const panel=document.querySelector('.drive-panel');if(panel)panel.hidden=true;
     }
+    catalogSkeleton(true);
     try{await cloudApi.reloadCatalog();}
     catch(e){console.warn('ANTOO PELIS catalog read failed:',e);}
+    finally{catalogSkeleton(false);}
     await window.noctraWatchState?.syncFromServer?.();
     // Automatic TMDB processing starts on admin login; no per-title clicks.
     if(me.role==='admin')void window.noctraMetadataAdmin?.autoStart?.(cloudApi,request);

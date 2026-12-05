@@ -805,9 +805,11 @@ html body.abyss-noctra .chip[hidden], html body.abyss-noctra #filters[hidden] { 
 /* Mi lista y resultados: sin filtros que no aplican */
 html body.abyss-noctra.hbo-view-list #filters,
 html body.abyss-noctra.hbo-view-list #sort,
+html body.abyss-noctra.hbo-view-list #year-filter,
 html body.abyss-noctra.hbo-view-list #suggest-open,
 html body.abyss-noctra.hbo-searching #filters,
 html body.abyss-noctra.hbo-searching #sort,
+html body.abyss-noctra.hbo-searching #year-filter,
 html body.abyss-noctra.hbo-searching #suggest-open { display: none !important; }
 html body.abyss-noctra #catalog .section-heading { margin-bottom: 18px; }
 html body.abyss-noctra #catalog .section-heading .tools { gap: 8px; }

@@ -16,6 +16,7 @@
     "e2e": "node --disable-warning=ExperimentalWarning scripts/e2e.mjs"
   },
   "devDependencies": {
+    "axe-core": "^4.14.1",
     "esbuild": "^0.25.0",
     "eslint": "^9.0.0",
     "globals": "^15.0.0",

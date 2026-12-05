@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import worker from '../backend/src/index.js';
 import { createPassword } from '../backend/src/lib/util.js';
 import { createD1 } from '../tests/helpers/d1.mjs';
@@ -122,11 +123,41 @@ const step = async (name, fn) => {
   }
 };
 
+// Accesibilidad automática (axe-core) sobre las pantallas principales. Solo falla con problemas serios.
+const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+async function axeViolations() {
+  await page.evaluate(axeSource);
+  if (process.env.E2E_AXE_ALL) await page.evaluate(() => (window.__axeAll = true));
+  return page.evaluate(async () => {
+    const r = await window.axe.run(document, { resultTypes: ['violations'] });
+    return r.violations
+      .filter(v => (window.__axeAll ? true : ['serious', 'critical'].includes(v.impact)))
+      .map(v => ({
+        id: v.id,
+        impact: v.impact,
+        help: v.help,
+        nodes: v.nodes.slice(0, 4).map(n => n.target.join(' '))
+      }));
+  });
+}
+const axeStep = (name, extra) =>
+  step('accesibilidad: ' + name, async () => {
+    if (extra) await extra();
+    const v = await axeViolations();
+    if (process.env.E2E_AXE_VERBOSE && v.length) console.log(JSON.stringify(v, null, 1));
+    assert.deepEqual(
+      v.map(x => x.id),
+      [],
+      'Violaciones: ' + v.map(x => x.id + ' → ' + x.nodes.join(' | ')).join(' ; ')
+    );
+  });
+
 console.log('E2E ANTOO PELIS');
 await step('la página de login carga', async () => {
   await page.goto(SITE + '/antoopelis/', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#login-username', { state: 'visible', timeout: 15000 });
 });
+await axeStep('pantalla de login sin violaciones graves');
 await step('credenciales incorrectas muestran error', async () => {
   await page.fill('#login-username', 'admin');
   await page.fill('#login-password', 'nope-nope');
@@ -162,6 +193,7 @@ await step('el catálogo se muestra (películas y serie)', async () => {
   await page.waitForTimeout(800);
   await shot('2-home');
 });
+await axeStep('inicio sin violaciones graves');
 await step('el service worker se registra', async () => {
   const ok = await page.evaluate(async () => {
     const reg = await Promise.race([
@@ -178,6 +210,32 @@ await step('recargar mantiene la sesión', async () => {
     timeout: 20000
   });
 });
+await step('la biblioteca filtra por año y ordena por valoración o año', async () => {
+  await page.evaluate(() => document.querySelector('button.nav[data-page="library"]')?.click());
+  await page.waitForSelector('#year-filter:not([hidden])', { timeout: 15000 });
+  assert.ok((await page.locator('#year-filter option').count()) > 2);
+  await page.selectOption('#year-filter', '2012');
+  await page.waitForFunction(
+    () => document.querySelectorAll('#real-grid .movie-card, #real-grid .hbo-tile').length === 1
+  );
+  await shot('4-library-year');
+  await page.selectOption('#year-filter', '');
+  await page.selectOption('#sort', 'year');
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#real-grid .movie-card strong, #real-grid .hbo-tile strong')?.textContent ===
+      'Película 8'
+  );
+});
+await step('en móvil no hay desbordamiento horizontal', async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.querySelector('button.nav[data-page="home"]')?.click());
+  await page.waitForTimeout(500);
+  await shot('5-mobile');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(overflow <= 1, 'desborda ' + overflow + 'px');
+  await page.setViewportSize({ width: 1280, height: 800 });
+});
 await step('el panel de administración muestra el estado del sistema', async () => {
   await page.evaluate(() =>
     [...document.querySelectorAll('.noctra-userbar button')]
@@ -190,6 +248,7 @@ await step('el panel de administración muestra el estado del sistema', async ()
   assert.match(text, /Copias de seguridad/);
   await shot('3-admin');
 });
+await axeStep('panel de administración sin violaciones graves');
 await step('cerrar sesión vuelve al login', async () => {
   await page.evaluate(() => window.noctraCloud.logout());
   await page.waitForSelector('#login-username', { state: 'visible', timeout: 15000 });

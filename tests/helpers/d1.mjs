@@ -10,7 +10,10 @@ const MIGRATIONS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
 
 export function createD1() {
   const sqlite = new DatabaseSync(':memory:');
-  for (const f of fs.readdirSync(MIGRATIONS).filter(n => n.endsWith('.sql')).sort())
+  for (const f of fs
+    .readdirSync(MIGRATIONS)
+    .filter(n => n.endsWith('.sql'))
+    .sort())
     sqlite.exec(fs.readFileSync(path.join(MIGRATIONS, f), 'utf8'));
   const stmt = (sql, params = []) => ({
     sql,
