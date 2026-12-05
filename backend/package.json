@@ -1,1 +1,16 @@
-{"name":"noctra2-backend","version":"1.0.0","private":true,"type":"module","scripts":{"dev":"wrangler dev","deploy":"wrangler deploy","migrate":"wrangler d1 migrations apply noctra2-db --remote"},"devDependencies":{"wrangler":"^4.0.0"}}
+{
+  "name": "noctra2-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "migrate": "wrangler d1 migrations apply noctra2-db --remote",
+    "bundle": "esbuild src/index.js --bundle --format=esm --platform=neutral --target=es2022 --outfile=worker-bundle.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0",
+    "esbuild": "^0.25.0"
+  }
+}
