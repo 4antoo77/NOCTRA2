@@ -61,7 +61,7 @@ export async function getCatalog(db) {
   const [r, metadata, episodes] = await Promise.all([
     db
       .prepare(
-        'SELECT id,title,genre,year,description,poster,file_id AS fileId,series_name AS seriesName,path,height,size FROM catalog ORDER BY updated_at DESC'
+        'SELECT id,title,genre,year,description,poster,file_id AS fileId,series_name AS seriesName,path,height,size,updated_at AS addedAt FROM catalog ORDER BY updated_at DESC'
       )
       .all(),
     metadataRows(db),
@@ -90,7 +90,7 @@ export async function getCatalog(db) {
         ...m,
         drive: 'https://drive.google.com/file/d/' + m.fileId + '/view',
         variants: [],
-        added: 0,
+        added: Number(m.addedAt) * 1000 || 0,
         connected: true,
         cloud: true,
         ...extra,
@@ -121,7 +121,7 @@ export async function saveCatalog(db, req) {
     (
       await db
         .prepare(
-          'SELECT id,title,genre,year,description,poster,file_id AS fileId,series_name AS seriesName,path,height,size FROM catalog'
+          'SELECT id,title,genre,year,description,poster,file_id AS fileId,series_name AS seriesName,path,height,size,updated_at AS addedAt FROM catalog'
         )
         .all()
     ).results || [];
@@ -167,7 +167,8 @@ export async function saveCatalog(db, req) {
           m.path,
           m.height,
           m.size,
-          now()
+          // Conserva la fecha en que se añadió cada título para poder ordenar por «Últimas añadidas».
+          Number(existing.get(m.id)?.addedAt) || now()
         )
     );
   await db.batch(stmts);

@@ -15,10 +15,11 @@ Sitio web de **ANTOO** (`https://antooserver.win/`) y su plataforma privada de p
 | `index.html`, `assets/` | Página principal de ANTOO (+ fuentes locales, íconos, `sw-register.js`) |
 | `antoopelis/index.html` | Aplicación ANTOO PELIS (se activa tras iniciar sesión; `auth.js` carga el resto) |
 | `auth.js`, `app.js`, `drive.js`, `hbo-ui.js`, `watch-state.js`… | Lógica de la aplicación |
+| `profiles.js`, `ux.js` | Perfiles («¿Quién está viendo?») y mejoras de interfaz (búsqueda, vista previa, apariencia…) |
 | `antoo-universal-player.*`, `antoo-player-core.js`, `avplayer-*` | Reproductor y motores |
 | `sw.js` | Service Worker (PWA, caché sin conexión) |
 | `backend/src/index.js` | Router del Worker |
-| `backend/src/lib/` | Módulos: `auth`, `users`, `suggestions`, `watch`, `catalog`, `metadata` (TMDB), `stream` (Drive), `ops` (salud y copias) |
+| `backend/src/lib/` | Módulos: `auth`, `users`, `profiles` (perfiles, Mi lista y vistos), `suggestions`, `watch`, `catalog`, `metadata` (TMDB), `stream` (Drive), `ops` (salud y copias) |
 | `backend/migrations/` | Esquema de D1 |
 | `scripts/` | `check`, `stamp`, `build`, `e2e`, `restore-backup` |
 | `tests/` | Pruebas (`node --test`) |
@@ -122,6 +123,33 @@ Usa `INSERT OR REPLACE`: recupera o actualiza filas, no borra nada.
 - **CORS:** el Worker solo acepta el origen `PAGES_ORIGIN`.
 - GitHub Pages es un servidor de archivos **públicos**: el código es visible. Lo privado (catálogo, sesiones, video) se valida en el Worker.
 
+## Perfiles, Mi lista y títulos vistos
+
+Cada cuenta puede tener hasta **5 perfiles** (nombre + avatar). Cada perfil guarda por separado su **progreso**, su **Mi lista** (películas y series) y lo que ya **vio**. Con un solo perfil se entra directo; con varios aparece «¿Quién está viendo?». Se cambia o administra desde el perfil (arriba a la derecha).
+
+- Todo se guarda **en el servidor** (tablas `profiles`, `profile_progress`, `profile_favorites`, `profile_watched`, creadas solas al primer uso, igual que la migración `0004_profiles.sql`). Mi lista ya no depende del navegador: se ve igual en el móvil y en la PC.
+- La primera vez, el primer perfil de cada cuenta **hereda** el progreso que ya existía y sube la Mi lista guardada en ese navegador.
+- Terminar un título (≥ 96 %) lo marca como visto; también se puede marcar a mano (película, episodio o temporada) y quitar de «Continuar viendo».
+- Si el Worker no es la versión nueva, el sitio sigue funcionando como antes (sin perfiles).
+
+## Interfaz
+
+| Mejora | Dónde |
+| --- | --- |
+| Reanudar con tiempo restante y quitar de «Continuar viendo» | Inicio |
+| Mi lista con películas y series | Fichas (+), páginas de título y serie, pestaña «Mi lista» |
+| Visto / pendiente, temporada completa | Detalle, episodios |
+| Búsqueda con sugerencias (título, serie, género, año, sinopsis). Atajo **/** | Cabecera |
+| Vista previa al pasar el mouse (solo con ratón) | Fichas |
+| Insignias de calidad (HD / 4K) según la resolución del archivo | Fichas y detalle |
+| Orden, género y año se recuerdan por perfil · «Últimas añadidas» usa la fecha real | Películas |
+| Tema (oscuro / claro / automático) y tamaño de letra | Perfil → Apariencia |
+| Siguiente episodio automático (10 s, cancelable), **Saltar intro** (+85 s) y ayuda de atajos (`?`) | Reproductor |
+| Instalar como app y aviso sin conexión · ilustraciones en estados vacíos | General |
+| Flechas del teclado / control remoto entre fichas | Inicio |
+
+Notas honestas: el tema claro es *experimental* (invierte colores y vuelve a invertir imágenes y video); «Saltar intro» salta un tiempo fijo porque los archivos no traen marcas de intro; la búsqueda no incluye actores (no se guardan los reparto de TMDB).
+
 ## PWA
 
 `sw.js` cachea el sitio para abrir sin conexión (HTML/JS/CSS con red primero; fuentes, íconos e imágenes de TMDB con caché primero). Nunca intercepta la API ni el video. Ambas páginas son instalables (manifest con íconos PNG 192/512 y *maskable*).
@@ -133,6 +161,7 @@ Usa `INSERT OR REPLACE`: recupera o actualiza filas, no borra nada.
 - **«Base de datos sin configurar»:** revisa `database_id` y `wrangler d1 migrations apply`.
 - **«La reproducción no está disponible por un problema de acceso con Google Drive»:** el `GOOGLE_REFRESH_TOKEN` caducó o se revocó; renuévalo (el panel de estado y el aviso por webhook lo detectan en menos de 1 h).
 - **«Google Drive alcanzó su límite de descargas»:** cuota diaria de Drive para ese archivo; se libera en unas horas.
+- **«Últimas añadidas» no cambia el orden:** las fechas se conservan desde la última publicación; los títulos que ya estaban publicados comparten fecha y solo los nuevos aparecen primero.
 - **Sin películas:** como administrador, conecta Drive, sincroniza y *Publicar catálogo actual*.
 - **Cambié algo y no se ve:** ejecuta `npm run stamp`, confirma y publica; el Service Worker usa red primero, así que basta recargar.
 - **Dos reproductores en el repo:** `avplayer-*` **no es código viejo**: es el tercer motor (AVPlayer/WASM) que usa el reproductor universal como último respaldo para MKV y códecs difíciles. `prueba-reproductor.html` es una página de pruebas del reproductor (no se incluye en `dist/`).

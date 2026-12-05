@@ -71,7 +71,7 @@ export function cors(req, env, headers = {}) {
     headers['Access-Control-Allow-Credentials'] = 'true';
     headers['Vary'] = 'Origin';
     headers['Access-Control-Allow-Methods'] = 'GET,POST,PUT,PATCH,DELETE,OPTIONS';
-    headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, Range';
+    headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, Range, X-Profile';
     headers['Access-Control-Expose-Headers'] =
       'Content-Length, Content-Range, Accept-Ranges, Content-Type, ETag';
     headers['Access-Control-Max-Age'] = '600';

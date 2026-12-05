@@ -421,3 +421,16 @@ test('antoo-player-core & universal-player: tablet detection works, auto-rotatio
   const playerJsNoComments = playerJs.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.equal(playerJsNoComments.includes('prefetchActiveSubtitleStream('), false);
 });
+
+test('universal-player: siguiente episodio con cuenta atrás cancelable, saltar intro y ayuda de atajos', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../antoo-universal-player.js', import.meta.url), 'utf8');
+  assert.match(src, /function startNextCountdown/);
+  assert.match(src, /Siguiente episodio en \$\{left\} s/);
+  assert.match(src, /localStorage\.setItem\('noctra2\.autonext'/);
+  assert.match(src, /nextCancelled = true/);
+  assert.match(src, /aup-intro-btn/);
+  assert.match(src, /aup-help/);
+  // Los dos manejadores de «terminó el episodio» usan la cuenta atrás.
+  assert.equal(src.split('startNextCountdown();').length - 1, 2);
+});

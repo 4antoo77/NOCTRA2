@@ -29,6 +29,7 @@
     tv: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8 21h8M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
     refresh: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     prev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
     next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   };
 
@@ -142,22 +143,48 @@
   const seriesTitle = items => items.find(m => m.seriesTitle)?.seriesTitle || items[0]?.seriesName || 'Serie';
   const progressList = () => {
     try {
-      const raw = JSON.parse(localStorage.getItem('noctra2.watch-progress.' + String(cloud()?.user?.id || 'anonymous')) || '[]');
+      const raw = JSON.parse(localStorage.getItem('noctra2.watch-progress.' + String(cloud()?.scope || cloud()?.user?.id || 'anonymous')) || '[]');
       return Array.isArray(raw) ? raw.filter(x => x && x.fileId && Number(x.position) > 0) : [];
     } catch { return []; }
   };
+
+  const fmtClock = sec => {
+    sec = Math.max(0, Math.round(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+  };
+  const remainingText = p => {
+    if (!p || !(Number(p.duration) > 0)) return '';
+    const left = Math.max(1, Math.round((Number(p.duration) - Number(p.position)) / 60));
+    return left >= 60 ? 'Quedan ' + Math.floor(left / 60) + ' h ' + (left % 60 ? (left % 60) + ' min' : '').trim() : 'Quedan ' + left + ' min';
+  };
+  const episodeTag = m => {
+    const x = /(?:^|[^\p{L}\p{N}])[st]\s*0*(\d{1,2})\s*e\s*0*(\d{1,3})(?!\d)/iu.exec(m?.title || '');
+    return x ? 'T' + x[1] + ' · E' + x[2] : '';
+  };
+
+  // Insignia de calidad según la altura del archivo publicado.
+  function qualityBadge(m) {
+    const h = Number(m?.height) || 0;
+    return h >= 2000 ? '4K' : h >= 1000 ? 'HD' : h >= 700 ? 'HD 720' : '';
+  }
 
   function tile(entry, wide) {
     const { movie, series } = entry;
     const wrap = document.createElement('div');
     wrap.className = 'hbo-tile' + (wide ? ' hbo-tile--wide' : '');
-    const name = series ? seriesTitle(series) : movie.title;
+    wrap.dataset.key = series ? 's:' + series[0].seriesName : 'm:' + (movie.fileId || movie.id);
+    const prog = entry.resume ? progressList().find(x => String(x.fileId) === String(movie?.fileId)) : null;
+    const isEpisode = Boolean(movie?.seriesName);
+    const name = series ? seriesTitle(series) : isEpisode ? movie.seriesTitle || movie.seriesName : movie.title;
     const src = wide
       ? (safeImg(movie?.backdrop || series?.find(m => m.backdrop)?.backdrop, 'w780') || safeImg(movie?.poster || series?.find(m => m.poster)?.poster, 'w500'))
       : (safeImg(movie?.poster || series?.find(m => m.poster)?.poster, 'w500'));
-    const meta = series
-      ? 'Serie · ' + series.length + (series.length === 1 ? ' episodio' : ' episodios')
-      : [movie.year, movie.genre].filter(Boolean).join(' · ');
+    const meta = entry.resume
+      ? [isEpisode ? episodeTag(movie) || movie.episodeTitle : '', remainingText(prog)].filter(Boolean).join(' · ') || 'Reanudar'
+      : series
+        ? 'Serie · ' + series.length + (series.length === 1 ? ' episodio' : ' episodios')
+        : [movie.year, movie.genre].filter(Boolean).join(' · ');
     const main = document.createElement('button');
     main.type = 'button';
     main.className = 'hbo-tile-main';
@@ -180,6 +207,34 @@
     });
     const bar = movie && window.noctraWatchState?.progressElement?.({ fileId: movie.fileId }, 'noctra-card-progress');
     if (bar) main.querySelector('.hbo-art').append(bar);
+    if (entry.resume && prog) {
+      const badge = document.createElement('span');
+      badge.className = 'hbo-resume-badge';
+      badge.setAttribute('aria-hidden', 'true');
+      main.setAttribute('aria-label', main.getAttribute('aria-label') + ', reanudar desde ' + fmtClock(prog.position));
+      badge.innerHTML = ICON.play;
+      badge.dataset.text = 'Reanudar · ' + fmtClock(prog.position);
+      main.querySelector('.hbo-art').append(badge);
+      wrap.classList.add('hbo-tile--resume');
+    }
+    const allSeen = series ? series.every(m => m.watched) : Boolean(movie?.watched);
+    if (allSeen) {
+      const seen = document.createElement('span');
+      seen.className = 'hbo-seen';
+      seen.setAttribute('aria-hidden', 'true');
+      main.setAttribute('aria-label', main.getAttribute('aria-label') + ', visto');
+      seen.innerHTML = ICON.check;
+      seen.dataset.text = 'Visto';
+      main.querySelector('.hbo-art').append(seen);
+    }
+    const q = movie ? qualityBadge(movie) : '';
+    if (q && !entry.resume) {
+      const qb = document.createElement('span');
+      qb.className = 'hbo-quality';
+      qb.setAttribute('aria-hidden', 'true');
+      qb.dataset.text = q;
+      main.querySelector('.hbo-art').append(qb);
+    }
     main.addEventListener('click', () => {
       if (series) window.noctraOpenEpisodes?.(series[0].seriesName, series);
       else if (entry.resume && window.noctraWatchState?.resume) window.noctraWatchState.resume(movie);
@@ -215,6 +270,39 @@
         scheduleRails();
       });
       actions.append(play, save);
+      if (entry.resume) {
+        const drop = document.createElement('button');
+        drop.type = 'button'; drop.className = 'hbo-mini hbo-mini--drop';
+        drop.setAttribute('aria-label', 'Quitar de Continuar viendo: ' + name);
+        drop.title = 'Quitar de Continuar viendo';
+        drop.innerHTML = ICON.close;
+        drop.addEventListener('click', e => {
+          e.stopPropagation();
+          window.noctraWatchState?.clearProgress?.(movie.fileId, { remote: true });
+          scheduleRails();
+        });
+        actions.append(drop);
+      }
+      wrap.append(actions);
+    } else if (series?.length) {
+      const actions = document.createElement('div');
+      actions.className = 'hbo-tile-actions';
+      const save = document.createElement('button');
+      save.type = 'button'; save.className = 'hbo-mini hbo-mini--save';
+      const first = series[0];
+      const paintSave = () => {
+        save.innerHTML = first.saved ? ICON.check : ICON.plus;
+        save.setAttribute('aria-label', (first.saved ? 'Quitar de Mi lista: ' : 'Añadir a Mi lista: ') + name);
+        save.classList.toggle('is-on', Boolean(first.saved));
+      };
+      paintSave();
+      save.addEventListener('click', e => {
+        e.stopPropagation();
+        cloud()?.saveFavorite?.(first);
+        paintSave();
+        scheduleRails();
+      });
+      actions.append(save);
       wrap.append(actions);
     }
     return wrap;
@@ -277,6 +365,7 @@
 
     const saved = [
       ...movies.filter(m => m.saved).map(movie => ({ movie })),
+      ...[...seriesMap.values()].filter(list => list.some(m => m.saved)).map(series => ({ series }))
     ];
     push(rail('Mi lista', saved));
 
@@ -305,7 +394,7 @@
   let lastSig = '';
   function signature() {
     const all = catalog();
-    return all.length + '|' + all.map(m => (m.fileId || m.id) + (m.saved ? '*' : '')).join(',') + '|' + progressList().map(p => p.fileId + ':' + Math.round(p.position / 30)).join(',');
+    return all.length + '|' + all.map(m => (m.fileId || m.id) + (m.saved ? '*' : '') + (m.watched ? '~' : '')).join(',') + '|' + progressList().map(p => p.fileId + ':' + Math.round(p.position / 30)).join(',');
   }
   function applyMode() {
     const searching = Boolean(searchInput?.value.trim());
@@ -335,7 +424,6 @@
     return n >= 60 ? Math.floor(n / 60) + ' h ' + (n % 60 ? (n % 60) + ' min' : '').trim() : n + ' min';
   };
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
-  const CLOSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
   const BACK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   function chips(parts) {
     const wrap = el('div', 'hbo-chips');
@@ -395,11 +483,26 @@
         paint();
         save.addEventListener('click', () => setTimeout(() => { paint(); scheduleRails(); syncHeroSave(); }, 0));
       }
+      if (row && m.fileId && cloud()?.setWatched) {
+        const seen = el('button', 'secondary hbo-round hbo-seen-btn');
+        seen.type = 'button';
+        const paintSeen = () => {
+          const on = Boolean(cloud().isWatched(m));
+          seen.innerHTML = ICON.check + '<span class="hbo-sr">' + (on ? 'Marcar como pendiente' : 'Marcar como visto') + '</span>';
+          seen.setAttribute('aria-label', on ? 'Marcar como pendiente' : 'Marcar como visto');
+          seen.title = on ? 'Visto · pulsa para marcar como pendiente' : 'Marcar como visto';
+          seen.classList.toggle('is-on', on);
+          seen.setAttribute('aria-pressed', String(on));
+        };
+        paintSeen();
+        seen.addEventListener('click', async () => { await cloud().setWatched(m, !cloud().isWatched(m)); paintSeen(); });
+        row.append(seen);
+      }
       const rating = Number(m.rating) > 0 ? '★ ' + Number(m.rating).toFixed(1) : '';
       const quality = Array.isArray(m.variants) && m.variants.length ? (m.variants.length + 1) + ' versiones' : '';
       const copy = [];
       if (title) copy.push(title);
-      copy.push(chips([m.year && String(m.year), rating && { text: rating, cls: 'is-rating' }, fmtDuration(m.duration), m.genre && m.genre !== 'Otros' ? m.genre : '', quality]));
+      copy.push(chips([m.year && String(m.year), rating && { text: rating, cls: 'is-rating' }, fmtDuration(m.duration), m.genre && m.genre !== 'Otros' ? m.genre : '', qualityBadge(m), quality]));
       if (desc) { desc.classList.add('hbo-clamp'); copy.push(desc); }
       if (row) copy.push(row);
       const hero = pageHero(wide, copy);
@@ -514,12 +617,44 @@
     const copy = [h2, chips([featured.year && String(featured.year), rating && { text: rating, cls: 'is-rating' }, seasons ? seasons + (seasons === 1 ? ' temporada' : ' temporadas') : '', items.length ? items.length + ' episodios' : '', featured.genre && featured.genre !== 'Otros' ? featured.genre : ''])];
     if (descP) { descP.classList.add('hbo-clamp'); copy.push(descP); }
     copy.push(el('div', 'button-row')); copy[copy.length - 1].append(play);
+    if (items.length) {
+      const first = items[0];
+      const saveSeries = el('button', 'secondary hbo-round');
+      saveSeries.type = 'button';
+      const paintSaved = () => {
+        saveSeries.innerHTML = (first.saved ? ICON.check : ICON.plus) + '<span class="hbo-sr">Mi lista</span>';
+        saveSeries.setAttribute('aria-label', first.saved ? 'Quitar de Mi lista' : 'Añadir a Mi lista');
+        saveSeries.classList.toggle('is-on', Boolean(first.saved));
+      };
+      paintSaved();
+      saveSeries.addEventListener('click', () => { cloud()?.saveFavorite?.(first); paintSaved(); scheduleRails(); });
+      copy[copy.length - 1].append(saveSeries);
+    }
     const hero = pageHero(src, copy);
     const page = el('div', 'hbo-page hbo-page--series');
     const body = el('div', 'hbo-page-body');
     const bar = el('div', 'hbo-episodes-bar');
     bar.append(el('h3', null, 'Episodios'));
     if (tabs) bar.append(seasonPicker(tabs));
+    if (cloud()?.setWatched) {
+      const markSeason = el('button', 'secondary hbo-mark-season');
+      markSeason.type = 'button';
+      const rows = () => [...dlg.querySelectorAll('.noctra-episode-entry[data-file-id]')];
+      const paintMark = () => {
+        const all = rows().length > 0 && rows().every(r => r.classList.contains('is-watched'));
+        markSeason.textContent = all ? 'Marcar temporada como pendiente' : 'Marcar temporada como vista';
+        markSeason.hidden = rows().length === 0;
+      };
+      markSeason.addEventListener('click', () => {
+        const all = rows().every(r => r.classList.contains('is-watched'));
+        const ids = new Set(rows().map(r => r.dataset.fileId));
+        cloud().setWatched(catalog().filter(m => ids.has(String(m.fileId))), !all);
+      });
+      document.addEventListener('noctra:watched-changed', paintMark);
+      if (list) new MutationObserver(paintMark).observe(list, { childList: true });
+      setTimeout(paintMark, 0);
+      bar.append(markSeason);
+    }
     body.append(bar);
     if (list) body.append(list);
     page.append(hero, body, pageClose(dlg, closeOrig));
@@ -620,7 +755,7 @@
     if (!user) return;
     const head = modal.querySelector('.antoo-profile-head');
     if (head) {
-      head.append(el('p', 'hbo-profile-role', user.role === 'admin' ? 'Administrador' : 'Miembro'));
+      head.append(el('p', 'hbo-profile-role', (cloud()?.profile ? user.username + ' · ' : '') + (user.role === 'admin' ? 'Administrador' : 'Miembro')));
       const saved = catalog().filter(m => m.saved && !m.seriesName).length;
       const going = progressList().length;
       const stats = el('div', 'hbo-profile-stats');
@@ -629,6 +764,10 @@
     }
     const actions = el('div', 'hbo-profile-actions');
     const add = (label, fn, cls) => { const b = el('button', cls || 'secondary', label); b.type = 'button'; b.addEventListener('click', fn); actions.append(b); };
+    if (window.noctraProfiles?.enabled) {
+      add('Cambiar de perfil', () => window.noctraProfiles.switchProfile());
+      add('Administrar perfiles', () => window.noctraProfiles.manageProfiles());
+    }
     if (user.role === 'admin') add('Administrar', () => { modal.close(); [...document.querySelectorAll('.noctra-userbar button')].find(b => /Administrar/i.test(b.textContent))?.click(); });
     add('Sugerir un título', () => { modal.close(); $('#suggest-open')?.click(); });
     add('Cambiar contraseña', () => { modal.close(); cloud()?.changePassword?.(); });

@@ -3,7 +3,7 @@
  'use strict';
  const $=id=>document.getElementById(id);
  let queue=null,active=null,timer=0,overlay=null,lastSaved=0,lastSync=0,syncing=null;
- const account=()=>String(window.noctraCloud?.user?.id||'anonymous');
+ const account=()=>String(window.noctraCloud?.scope||window.noctraCloud?.user?.id||'anonymous');
  const storageKey=()=>`noctra2.watch-progress.${account()}`;
  const read=()=>{try{const v=JSON.parse(localStorage.getItem(storageKey())||'[]');return Array.isArray(v)?v.filter(x=>x&&x.fileId&&Number(x.position)>0):[];}catch{return [];}};
  function write(items){try{localStorage.setItem(storageKey(),JSON.stringify(items.slice(0,100)));}catch(e){console.warn('ANTOO PELIS: no se pudo guardar el progreso.',e);}}
@@ -79,6 +79,11 @@
      card.querySelector('.noctra-card-progress')?.remove();
      const track=progressElement({fileId:card.dataset.fileId},'noctra-card-progress');
      if(track)card.querySelector('.poster')?.append(track);
+     card.querySelector('.noctra-seen-badge')?.remove();
+     if(window.noctraCloud?.isWatched?.({fileId:card.dataset.fileId})){
+       const b=document.createElement('span');b.className='noctra-seen-badge';b.textContent='✓ Visto';
+       card.querySelector('.poster')?.append(b);
+     }
    });
  }
  function render(){decorateCards();}
@@ -105,11 +110,13 @@
      write(list);render();
      if(!active.completed){
        active.completed=true;
+       window.noctraCloud?.markWatchedLocal?.(fileId,true);
        sendEvent('complete',active.media,'',force);
        void api()?.('/api/watch/progress',{method:'POST',keepalive:force,body:{mediaId:mediaId(active.media),position:Math.round(position),duration:Math.round(duration),completed:true}}).catch(()=>{});
      }
      return;
    }
+   if(window.noctraCloud?.isWatched?.(active.media))window.noctraCloud.markWatchedLocal(fileId,false);
    list.unshift({fileId,position:Math.round(position),duration:Math.round(duration),updated:now,dirty:true});
    write(list);render();
    if(force||now-lastSync>15000){
@@ -125,7 +132,8 @@
    const hasNext=!!queue&&String(queue.items[queue.index]?.fileId)===String(active.media.fileId)&&queue.index+1<queue.items.length;
    if(!hasNext||!overlay)return;
    const remaining=duration>0?duration-position:NaN;
-   const shouldShow=status===7||ended||(Number.isFinite(remaining)&&remaining>0&&remaining<=90);
+   // El reproductor universal ya trae su propia tarjeta «Siguiente episodio» con cuenta atrás.
+   const shouldShow=!window.antooUniversalPlayer?.active&&(status===7||ended||(Number.isFinite(remaining)&&remaining>0&&remaining<=90));
    overlay.hidden=!shouldShow;
    if(shouldShow){
      const nextItem=queue.items[queue.index+1];
@@ -152,8 +160,14 @@
    if(!queue||queue.index+1>=queue.items.length)return null;
    return queue.items[queue.index+1]||null;
  }
+ // Quita un título de «Continuar viendo» (en este dispositivo y, con remote, en el servidor).
+ function clearProgress(fileId,{remote=false}={}){
+   const id=String(fileId||'');if(!id)return;
+   write(read().filter(x=>String(x.fileId)!==id));render();
+   if(remote)void api()?.('/api/watch/progress',{method:'POST',body:{mediaId:'gdrive-'+id,remove:true}}).catch(e=>console.warn('ANTOO PELIS: no se pudo quitar el progreso.',e));
+ }
  window.addEventListener('pagehide',()=>save(true));
- window.noctraWatchState={render,decorateCards,progressElement,getResumeAt,getNext,playNext:next,setQueue,attach,detach,syncFromServer,readPlayerMetrics,reportError(media,code='PLAYER_ERROR'){sendEvent('error',media,code);},resume(media){
+ window.noctraWatchState={render,decorateCards,clearProgress,progressElement,getResumeAt,getNext,playNext:next,setQueue,attach,detach,syncFromServer,readPlayerMetrics,reportError(media,code='PLAYER_ERROR'){sendEvent('error',media,code);},resume(media){
    const item=read().find(x=>String(x.fileId)===String(media?.fileId));
    if(media)window.noctraCloud?.play(media,{resumeAt:Number(item?.position)||0});
  }};

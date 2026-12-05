@@ -1,0 +1,321 @@
+/* ANTOO PELIS · perfiles dentro de una cuenta («¿Quién está viendo?»).
+ * Cada perfil tiene su propio progreso, «Mi lista» y títulos vistos (el servidor los separa por la cabecera X-Profile).
+ * Se carga justo después de iniciar sesión, antes que el resto de la aplicación.
+ */
+(() => {
+  'use strict';
+  const AVATARS = {
+    a1: ['🦊', '#fb923c', '#c2410c'],
+    a2: ['🐼', '#94a3b8', '#334155'],
+    a3: ['🦁', '#fbbf24', '#b45309'],
+    a4: ['🐯', '#f59e0b', '#9a3412'],
+    a5: ['🐸', '#4ade80', '#15803d'],
+    a6: ['🐙', '#f472b6', '#9d174d'],
+    a7: ['🦄', '#c4b5fd', '#6d28d9'],
+    a8: ['🐧', '#60a5fa', '#1d4ed8'],
+    a9: ['🦉', '#a78bfa', '#5b21b6'],
+    a10: ['🐺', '#9ca3af', '#374151'],
+    a11: ['🐱', '#fda4af', '#be123c'],
+    a12: ['🐶', '#d6a96b', '#78350f']
+  };
+  const mk = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  let cloud = null,
+    profiles = [],
+    maxProfiles = 5,
+    current = null,
+    enabled = false;
+
+  const sessionKey = () => 'noctra2.profile.' + (cloud?.user?.id ?? 'x');
+  const lastKey = () => 'noctra2.profile-last.' + (cloud?.user?.id ?? 'x');
+  const read = (store, key) => {
+    try {
+      return store.getItem(key) || '';
+    } catch {
+      return '';
+    }
+  };
+  const write = (store, key, value) => {
+    try {
+      value == null ? store.removeItem(key) : store.setItem(key, value);
+    } catch {
+      /* modo privado: se pedirá de nuevo en la próxima sesión */
+    }
+  };
+
+  function avatarNode(profile, size) {
+    const node = mk('span', 'hp-avatar' + (size ? ' hp-avatar--' + size : ''));
+    node.setAttribute('aria-hidden', 'true');
+    const preset = AVATARS[profile?.avatar];
+    if (preset) {
+      node.style.background = 'linear-gradient(145deg,' + preset[1] + ',' + preset[2] + ')';
+      node.textContent = preset[0];
+      return node;
+    }
+    const url = String(cloud?.user?.avatarUrl || '');
+    node.style.background = 'linear-gradient(145deg,#8b6cd6,#3b2a66)';
+    if (/^https:\/\//i.test(url)) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      img.src = url;
+      img.addEventListener('error', () => {
+        img.remove();
+        node.textContent = String(profile?.name || '?').slice(0, 1).toUpperCase();
+      });
+      node.append(img);
+    } else node.textContent = String(profile?.name || '?').slice(0, 1).toUpperCase();
+    return node;
+  }
+
+  function apply(profile) {
+    current = profile;
+    const first = profiles[0] && Number(profiles[0].id) === Number(profile.id);
+    cloud.setProfile({ ...profile, scope: first ? String(cloud.user.id) : cloud.user.id + '.p' + profile.id });
+    write(sessionStorage, sessionKey(), String(profile.id));
+    write(localStorage, lastKey(), String(profile.id));
+  }
+
+  async function reload() {
+    const data = await cloud.request('/api/profiles');
+    profiles = data.profiles || [];
+    maxProfiles = Number(data.max) || 5;
+    return profiles;
+  }
+
+  /* ───────── Pantalla «¿Quién está viendo?» ───────── */
+  function chooser({ closable = false } = {}) {
+    return new Promise(resolve => {
+      document.getElementById('noctra-profiles')?.remove();
+      const root = mk('div', 'hp-screen');
+      root.id = 'noctra-profiles';
+      root.setAttribute('role', 'dialog');
+      root.setAttribute('aria-modal', 'true');
+      root.setAttribute('aria-labelledby', 'hp-title');
+      const box = mk('div', 'hp-box');
+      const title = mk('h1', 'hp-title', '¿Quién está viendo?');
+      title.id = 'hp-title';
+      const grid = mk('div', 'hp-grid');
+      const actions = mk('div', 'hp-actions');
+      const manage = mk('button', 'secondary hp-manage', 'Administrar perfiles');
+      manage.type = 'button';
+      let editing = false;
+      const done = profile => {
+        root.remove();
+        document.documentElement.classList.remove('hp-open');
+        resolve(profile);
+      };
+      const message = mk('p', 'hp-error');
+      message.setAttribute('role', 'alert');
+
+      function paint() {
+        title.textContent = editing ? 'Administrar perfiles' : '¿Quién está viendo?';
+        manage.textContent = editing ? 'Listo' : 'Administrar perfiles';
+        grid.replaceChildren();
+        for (const p of profiles) {
+          const tile = mk('button', 'hp-tile');
+          tile.type = 'button';
+          const art = avatarNode(p, 'xl');
+          if (editing) art.append(mk('span', 'hp-edit-badge', '✎'));
+          tile.append(art, mk('span', 'hp-name', p.name));
+          tile.setAttribute('aria-label', (editing ? 'Editar perfil ' : 'Entrar como ') + p.name);
+          if (Number(p.id) === Number(current?.id)) tile.classList.add('is-current');
+          tile.addEventListener('click', () => (editing ? form(p) : done(p)));
+          grid.append(tile);
+        }
+        if (profiles.length < maxProfiles) {
+          const add = mk('button', 'hp-tile hp-tile--add');
+          add.type = 'button';
+          add.append(mk('span', 'hp-avatar hp-avatar--xl hp-avatar--add', '+'), mk('span', 'hp-name', 'Añadir perfil'));
+          add.addEventListener('click', () => form(null));
+          grid.append(add);
+        }
+        (grid.querySelector('.is-current') || grid.firstElementChild)?.focus?.();
+      }
+
+      function form(profile) {
+        const isNew = !profile;
+        grid.replaceChildren();
+        title.textContent = isNew ? 'Nuevo perfil' : 'Editar perfil';
+        const f = mk('form', 'hp-form');
+        const label = mk('label', null, 'Nombre');
+        const input = document.createElement('input');
+        input.maxLength = 24;
+        input.required = true;
+        input.autocomplete = 'off';
+        input.value = profile?.name || '';
+        label.append(input);
+        let chosen = profile?.avatar || 'a' + (1 + (profiles.length % 12));
+        const picker = mk('div', 'hp-picker');
+        picker.setAttribute('role', 'radiogroup');
+        picker.setAttribute('aria-label', 'Avatar');
+        const options = Object.keys(AVATARS);
+        if (profile?.avatar === 'user') options.unshift('user');
+        const paintPicker = () =>
+          picker.querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.key === chosen)));
+        for (const key of options) {
+          const b = mk('button', 'hp-pick');
+          b.type = 'button';
+          b.dataset.key = key;
+          b.setAttribute('role', 'radio');
+          b.setAttribute('aria-label', 'Avatar ' + (AVATARS[key]?.[0] || 'de la cuenta'));
+          b.append(avatarNode({ avatar: key, name: profile?.name }, 'md'));
+          b.addEventListener('click', () => {
+            chosen = key;
+            paintPicker();
+          });
+          picker.append(b);
+        }
+        paintPicker();
+        const row = mk('div', 'hp-row');
+        const save = mk('button', 'primary', isNew ? 'Crear perfil' : 'Guardar');
+        save.type = 'submit';
+        const cancel = mk('button', 'secondary', 'Cancelar');
+        cancel.type = 'button';
+        cancel.addEventListener('click', paint);
+        row.append(save, cancel);
+        if (!isNew && profiles.length > 1) {
+          const del = mk('button', 'secondary hp-delete', 'Eliminar perfil');
+          del.type = 'button';
+          del.addEventListener('click', async () => {
+            if (!confirm('¿Eliminar el perfil «' + profile.name + '»? Se borran su Mi lista, su progreso y sus títulos vistos.')) return;
+            try {
+              await cloud.request('/api/profiles/' + profile.id, { method: 'DELETE' });
+              if (Number(current?.id) === Number(profile.id)) write(sessionStorage, sessionKey(), null);
+              await reload();
+              message.textContent = '';
+              paint();
+            } catch (e) {
+              message.textContent = e.message;
+            }
+          });
+          row.append(del);
+        }
+        f.append(label, picker, row);
+        f.addEventListener('submit', async e => {
+          e.preventDefault();
+          message.textContent = '';
+          save.disabled = true;
+          try {
+            const name = input.value.trim();
+            if (isNew) await cloud.request('/api/profiles', { method: 'POST', body: { name, avatar: chosen } });
+            else await cloud.request('/api/profiles/' + profile.id, { method: 'PATCH', body: { name, avatar: chosen } });
+            await reload();
+            if (current) current = profiles.find(p => Number(p.id) === Number(current.id)) || current;
+            paint();
+          } catch (err) {
+            message.textContent = err.message;
+            save.disabled = false;
+          }
+        });
+        grid.append(f);
+        input.focus();
+      }
+
+      manage.addEventListener('click', () => {
+        editing = !editing;
+        message.textContent = '';
+        paint();
+      });
+      actions.append(manage);
+      if (closable) {
+        const close = mk('button', 'hp-close', '×');
+        close.type = 'button';
+        close.setAttribute('aria-label', 'Cerrar');
+        close.addEventListener('click', () => done(null));
+        root.addEventListener('keydown', e => {
+          if (e.key === 'Escape') done(null);
+        });
+        root.append(close);
+      }
+      box.append(title, grid, message, actions);
+      root.append(box);
+      document.body.append(root);
+      document.documentElement.classList.add('hp-open');
+      paint();
+    });
+  }
+
+  /* ───────── Datos del perfil: Mi lista y vistos en el servidor ───────── */
+  async function loadData() {
+    const data = await cloud.request('/api/profile/data');
+    // «Mi lista» antigua (guardada solo en este navegador): se sube una vez al primer perfil de la cuenta.
+    const flag = 'noctra2.favorites.migrated.' + cloud.user.id;
+    if (!read(localStorage, flag) && profiles[0] && Number(profiles[0].id) === Number(current.id)) {
+      let local = [];
+      try {
+        local = JSON.parse(read(localStorage, 'noctra2.favorites') || '[]');
+      } catch {
+        local = [];
+      }
+      const keys = local.filter(k => typeof k === 'string' && /^[A-Za-z0-9_-]{10,150}$/.test(k) && !data.favorites.includes(k));
+      try {
+        for (let i = 0; i < keys.length; i += 300)
+          await cloud.request('/api/profile/favorites', { method: 'POST', body: { keys: keys.slice(i, i + 300) } });
+        data.favorites.push(...keys);
+        write(localStorage, flag, '1');
+      } catch (e) {
+        console.warn('ANTOO PELIS: no se pudo mover Mi lista al servidor.', e);
+      }
+    }
+    cloud.setProfileData(data);
+  }
+
+  async function init(api) {
+    cloud = api;
+    try {
+      await reload();
+      enabled = true;
+    } catch (e) {
+      // Worker sin la versión con perfiles: la aplicación sigue funcionando como antes.
+      console.warn('ANTOO PELIS: perfiles no disponibles.', e);
+      return;
+    }
+    const saved = Number(read(sessionStorage, sessionKey()));
+    let pick = profiles.find(p => Number(p.id) === saved);
+    if (!pick && profiles.length === 1) pick = profiles[0];
+    if (!pick) {
+      const last = Number(read(localStorage, lastKey()));
+      current = profiles.find(p => Number(p.id) === last) || null;
+      pick = await chooser();
+    }
+    apply(pick);
+    await loadData();
+  }
+
+  // Cambiar de perfil: se recarga la página para que todo (catálogo, progreso, listas) quede limpio.
+  function switchProfile() {
+    write(sessionStorage, sessionKey(), null);
+    location.reload();
+  }
+  async function manageProfiles() {
+    if (!enabled) return;
+    await reload();
+    // El diálogo del perfil está en la capa superior del navegador: se cierra para que se vea la pantalla de perfiles.
+    document.getElementById('antoo-profile-dialog')?.close();
+    const picked = await chooser({ closable: true });
+    // Elegir otro perfil, o editar/eliminar alguno, se refleja recargando la página.
+    if (picked) write(sessionStorage, sessionKey(), String(picked.id));
+    location.reload();
+  }
+
+  window.noctraProfiles = {
+    init,
+    avatarNode,
+    switchProfile,
+    manageProfiles,
+    get enabled() {
+      return enabled;
+    },
+    get current() {
+      return current;
+    },
+    get count() {
+      return profiles.length;
+    }
+  };
+})();

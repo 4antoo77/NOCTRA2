@@ -1,5 +1,7 @@
 (() => {
   'use strict';
+  // Apariencia elegida en este dispositivo (tema y tamaño de letra), antes de pintar nada más.
+  try{const th=localStorage.getItem('noctra2.ui.theme'),fs=localStorage.getItem('noctra2.ui.font');if(th)document.documentElement.dataset.theme=th;if(fs)document.documentElement.dataset.font=fs;}catch{}
   const cfg=window.NOCTRA2_CONFIG||{};
   const root=String(cfg.API_BASE||'').replace(/\/+$/,'');
   const validApi=/^https:\/\/[a-z\d.-]+(?::\d+)?$/i.test(root)&&!root.includes('TU-WORKER');
@@ -22,6 +24,9 @@
   }
   const cookieMode=cfg.COOKIE_SESSIONS===true||(cfg.COOKIE_SESSIONS!==false&&validApi&&sameSiteApi());
   let token=cookieMode?'':readStorage(sessionStorage,'noctra2.token')||readStorage(localStorage,rememberedKey),me=null,loaded=false,cloud=[];
+  // Perfil activo (cabecera X-Profile) y sus listas: «Mi lista» y títulos vistos viven en el servidor por perfil.
+  let profileId=0,profileInfo=null,serverLists=false,favSet=new Set(),watchedSet=new Set();
+  const itemKey=m=>m?.seriesName?'tv:'+m.seriesName:String(m?.fileId||'');
   if(cookieMode){
     // Elimina tokens guardados por versiones anteriores: ya no hacen falta y un XSS podría robarlos.
     try{sessionStorage.removeItem('noctra2.token');}catch{}
@@ -99,6 +104,7 @@
     if(!validApi)throw Error('Falta configurar la URL del Worker en config.js.');
     const headers={'Content-Type':'application/json',...(opts.headers||{})};
     if(token)headers.Authorization='Bearer '+token;
+    if(profileId)headers['X-Profile']=String(profileId);
     const response=await fetch(root+path,{method:opts.method||'GET',headers,body:opts.body===undefined?undefined:JSON.stringify(opts.body),cache:'no-store',mode:'cors',credentials:cookieMode?'include':'omit',keepalive:Boolean(opts.keepalive)});
     let data={};try{data=await response.json();}catch{}
     if(!response.ok)throw Error(data.error||'Error de conexión ('+response.status+').');return data;
@@ -206,8 +212,8 @@
         catalogNotice('El servidor devolvió una respuesta de catálogo incorrecta. No vuelvas a publicar todavía.');
         throw e;
       }
-      let fav;try{fav=new Set(JSON.parse(localStorage.getItem('noctra2.favorites')||'[]'));}catch{fav=new Set();}
-      cloud=data.movies.map(m=>({...m,variants:Array.isArray(m.variants)?m.variants:[],saved:fav.has(m.fileId)}));
+      if(!serverLists){try{favSet=new Set(JSON.parse(localStorage.getItem('noctra2.favorites')||'[]'));}catch{favSet=new Set();}}
+      cloud=data.movies.map(m=>({...m,variants:Array.isArray(m.variants)?m.variants:[],saved:favSet.has(itemKey(m)),watched:watchedSet.has(String(m.fileId))}));
       window.noctraWatchState?.render?.();
       if(typeof window.noctraShowLibrary==='function')window.noctraShowLibrary();
       else {window.serverMovies=[...cloud];if(typeof render==='function')render();}
@@ -390,18 +396,62 @@
         if(typeof toast==='function')toast(message);
       }
     },
+    get profile(){return profileInfo},
+    get scope(){return profileInfo?.scope||String(me?.id||'anonymous')},
+    setProfile(p){profileId=Number(p?.id)||0;profileInfo=p||null;},
+    setProfileData(data){
+      serverLists=true;
+      favSet=new Set(Array.isArray(data?.favorites)?data.favorites:[]);
+      watchedSet=new Set(Array.isArray(data?.watched)?data.watched.map(String):[]);
+    },
+    get hasServerLists(){return serverLists},
+    isWatched(m){return Boolean(m?.fileId)&&watchedSet.has(String(m.fileId))},
+    // Copia local del estado «visto» (el servidor ya lo sabe por el progreso que envía el reproductor).
+    markWatchedLocal(fileId,value=true){
+      const id=String(fileId||'');if(!id)return;
+      value?watchedSet.add(id):watchedSet.delete(id);
+      for(const item of cloud)if(String(item.fileId)===id)item.watched=value;
+      for(const item of window.serverMovies||[])if(String(item.fileId)===id)item.watched=value;
+    },
+    // Marca como visto o pendiente uno o varios títulos (episodios, películas).
+    async setWatched(items,value=true){
+      const list=(Array.isArray(items)?items:[items]).filter(m=>m?.fileId);
+      if(!list.length)return;
+      const before=list.map(m=>[m.fileId,watchedSet.has(String(m.fileId))]);
+      for(const m of list)cloudApi.markWatchedLocal(m.fileId,value);
+      if(value)for(const m of list)window.noctraWatchState?.clearProgress?.(m.fileId);
+      try{
+        if(serverLists)await request('/api/profile/watched',{method:'POST',body:{fileIds:list.map(m=>String(m.fileId)),value}});
+      }catch(e){
+        for(const [id,was] of before)cloudApi.markWatchedLocal(id,was);
+        if(typeof toast==='function')toast('No se pudo guardar: '+e.message);
+      }
+      window.antooHboRefresh?.();
+      if(typeof render==='function')render();
+      document.dispatchEvent(new CustomEvent('noctra:watched-changed'));
+    },
     saveFavorite(m){
       const nextSaved=!m.saved;
-      m.saved=nextSaved;
-      const fid=String(m.fileId||'');
-      if(fid){
-        for(const item of cloud)if(String(item.fileId||'')===fid)item.saved=nextSaved;
-        for(const item of window.serverMovies||[])if(String(item.fileId||'')===fid)item.saved=nextSaved;
+      const key=itemKey(m);
+      const apply=value=>{
+        m.saved=value;
+        value?favSet.add(key):favSet.delete(key);
+        const same=item=>itemKey(item)===key;
+        for(const item of cloud)if(same(item))item.saved=value;
+        for(const item of window.serverMovies||[])if(same(item))item.saved=value;
+      };
+      apply(nextSaved);
+      if(serverLists){
+        void request('/api/profile/favorites',{method:'POST',body:{keys:[key],value:nextSaved}}).catch(e=>{
+          apply(!nextSaved);
+          if(typeof toast==='function')toast('No se pudo guardar en tu lista: '+e.message);
+          window.antooHboRefresh?.();if(typeof render==='function')render();
+        });
+      }else{
+        try{localStorage.setItem('noctra2.favorites',JSON.stringify([...favSet]));}catch{}
       }
-      let x=[];try{x=JSON.parse(localStorage.getItem('noctra2.favorites')||'[]');}catch{}
-      const s=new Set(x);nextSaved?s.add(m.fileId):s.delete(m.fileId);
-      localStorage.setItem('noctra2.favorites',JSON.stringify([...s]));
       if(typeof render==='function')render();
+      document.dispatchEvent(new CustomEvent('noctra:favorites-changed'));
     },
     async logout(){try{await request('/api/logout',{method:'POST'});}catch{}clearSession();token='';location.reload();}
   };
@@ -453,8 +503,9 @@
     if(!modal){modal=document.createElement('dialog');modal.id='antoo-profile-dialog';document.body.append(modal);}
     modal.replaceChildren();
     const close=document.createElement('button');close.type='button';close.className='close antoo-profile-close';close.textContent='×';close.setAttribute('aria-label','Cerrar perfil');close.onclick=()=>modal.close();
-    const head=document.createElement('div');head.className='antoo-profile-head';head.append(avatarNode(me.username,true));
-    const name=document.createElement('h2');name.textContent=me.username;head.append(name);
+    const prof=cloudApi.profile;
+    const head=document.createElement('div');head.className='antoo-profile-head';head.append(prof&&window.noctraProfiles?window.noctraProfiles.avatarNode(prof,'lg'):avatarNode(me.username,true));
+    const name=document.createElement('h2');name.textContent=prof?prof.name:me.username;head.append(name);
     modal.append(close,head);modal.showModal();
   }
   function setupSuggestionUI(){
@@ -514,8 +565,8 @@
     const hero=$('hero');
     if(hero)hero.after(sk);else $('catalog')?.before(sk);
   }
-  function userbar(){const box=document.createElement('div');box.className='noctra-userbar';const name=document.createElement('button');name.type='button';name.className='antoo-profile-trigger';name.append(avatarNode(me.username),document.createTextNode(me.username));name.onclick=openProfile;box.append(name);if(me.role==='admin'){const b=document.createElement('button');b.textContent='Administrar';b.onclick=()=>openAdmin();box.append(b);}const exit=document.createElement('button');exit.textContent='Salir';exit.onclick=cloudApi.logout;box.append(exit);document.querySelector('.header-right').append(box);}
-  async function activate(user){me=user;setAvatar(me.username,me.avatarUrl||'');form.reset();$('noctra-login').hidden=true;$('auth-loading').hidden=true;document.body.classList.remove('auth-locked');if(!loaded){await script('app.js?v=b6899707');await script('drive.js?v=84a53e36');await script('watch-state.js?v=a3775abd');await script('responsive.js?v=c16e59a9');loaded=true;userbar();
+  function userbar(){const box=document.createElement('div');box.className='noctra-userbar';const name=document.createElement('button');name.type='button';name.className='antoo-profile-trigger';const prof=cloudApi.profile;name.append(prof&&window.noctraProfiles?window.noctraProfiles.avatarNode(prof):avatarNode(me.username),document.createTextNode(prof?prof.name:me.username));name.onclick=openProfile;box.append(name);if(me.role==='admin'){const b=document.createElement('button');b.textContent='Administrar';b.onclick=()=>openAdmin();box.append(b);}const exit=document.createElement('button');exit.textContent='Salir';exit.onclick=cloudApi.logout;box.append(exit);document.querySelector('.header-right').append(box);}
+  async function activate(user){me=user;setAvatar(me.username,me.avatarUrl||'');form.reset();$('noctra-login').hidden=true;$('auth-loading').hidden=true;document.body.classList.remove('auth-locked');if(!loaded){await script('profiles.js?v=0e187f06');await window.noctraProfiles?.init(cloudApi);await script('app.js?v=1375dc2c');await script('drive.js?v=7fc5e895');await script('watch-state.js?v=9ed6696a');await script('responsive.js?v=c16e59a9');await script('ux.js?v=5f266333');loaded=true;userbar();
     document.body.classList.toggle('noctra-admin',me.role==='admin');
     if(me.role!=='admin'){
       document.querySelectorAll('[data-add], #editor, #import, #export, #import-file').forEach(el=>{el.hidden=true;el.disabled=true;});

@@ -33,7 +33,7 @@
  function showLibrary(){
    const searching=Boolean($('#search').value.trim());
    // Search across both categories. Normal browsing displays only films or grouped series.
-   const wanted=m=>searching||(category==='series'?Boolean(m.seriesName):!m.seriesName);
+   const wanted=m=>searching||page==='list'||(category==='series'?Boolean(m.seriesName):!m.seriesName);
    const listed=library.filter(wanted);
    const published=(window.noctraCloud?.movies||[]).filter(wanted);
    window.noctraMediaCategory=category;
@@ -48,19 +48,23 @@
    render();
  }
  window.noctraShowLibrary=showLibrary;
+ // «Mi lista» muestra películas y series: al entrar o salir de ella se recalcula lo que hay en pantalla.
+ const baseSetPage=setPage;
+ setPage=function(p){const before=page;baseSetPage(p);if(p==='list'||before==='list')showLibrary();};
  const oldRender=render;
  render=function(){
    oldRender();
-   if(category==='series'||$('#search').value.trim())groupSeries();
+   if(category==='series'||page==='list'||$('#search').value.trim())groupSeries();
  };
  function groupSeries(){
    const term=$('#search').value.trim().toLocaleLowerCase('es');
    const searching=Boolean(term);
+   const appendMode=searching||page==='list';
    const shown=window.serverMovies.filter(m=>
      m.seriesName &&
      (page!=='list'||m.saved) &&
      (genre==='Todas'||m.genre===genre) &&
-     (m.title.toLocaleLowerCase('es').includes(term)||m.seriesName.toLocaleLowerCase('es').includes(term)||String(m.seriesTitle||'').toLocaleLowerCase('es').includes(term))
+     matchesTerm(m,term)
    );
    const groups=new Map();
    for(const m of shown){
@@ -68,7 +72,7 @@
      groups.get(m.seriesName).push(m);
    }
    const grid=$('#real-grid');
-   if(!searching)grid.replaceChildren();
+   if(!appendMode)grid.replaceChildren();
    const names=[...groups.keys()];
    if($('#sort').value==='az')names.sort((a,b)=>a.localeCompare(b,'es'));
    for(const name of names){
@@ -79,12 +83,12 @@
      const poster=episodes.find(m=>posterURL(m.poster));
      const displayName=episodes.find(m=>m.seriesTitle)?.seriesTitle||name;
      b.setAttribute('aria-label','Abrir serie '+displayName);
-     b.innerHTML='<div class="poster"><img src="'+esc(poster?posterURL(poster.poster):'assets/city.svg')+'" alt="" loading="lazy"><span class="card-tag">SERIE · '+episodes.length+' EPISODIOS</span><div class="poster-text">'+esc(displayName)+'<small>SERIE</small></div></div><div class="card-info"><strong>'+esc(displayName)+'</strong><span>↗</span></div>';
+     b.innerHTML='<div class="poster"><img src="'+esc(poster?posterURL(poster.poster):'assets/city.svg')+'" alt="" loading="lazy"><span class="card-tag">SERIE · '+episodes.length+' EPISODIOS</span><div class="poster-text">'+esc(displayName)+'<small>SERIE</small></div></div><div class="card-info"><strong>'+esc(displayName)+'</strong><span>'+(episodes.some(m=>m.saved)?'✓':'↗')+'</span></div>';
      b.onclick=()=>openEpisodes(name,episodes);
      grid.append(b);
    }
    $('#empty').hidden=grid.children.length>0;
-   if(!grid.children.length){
+   if(!grid.children.length&&page!=='list'){
      $('#empty h3').textContent=searching?'No encontramos títulos con esa búsqueda.':'No hay series disponibles.';
      $('#empty p').textContent=searching?'Prueba con otro nombre de película o serie.':'Prueba más tarde: el administrador puede publicar nuevas series.';
    }
@@ -169,6 +173,16 @@
    }
    return [...unique.values(),...unmatched];
  }
+ // Refleja en las filas de episodios cuáles están vistos (y el texto/estado del botón).
+ function syncEpisodeSeen(){
+   document.querySelectorAll('#episodes-dialog .noctra-episode-entry[data-file-id]').forEach(row=>{
+     const on=Boolean(window.noctraCloud?.isWatched?.({fileId:row.dataset.fileId}));
+     row.classList.toggle('is-watched',on);
+     const b=row.querySelector('.noctra-episode-seen');
+     if(b){b.setAttribute('aria-pressed',String(on));b.textContent=on?'✓ Visto':'Marcar visto';b.setAttribute('aria-label',(on?'Marcar como pendiente: ':'Marcar como visto: ')+(row.querySelector('strong')?.textContent||'episodio'));}
+   });
+ }
+ document.addEventListener('noctra:watched-changed',syncEpisodeSeen);
  function openEpisodes(name,items,preferredSeason=null){
    const featured=items.find(m=>m.description||m.poster)||items[0]||{};
    const displayName=featured.seriesTitle||name;
@@ -251,6 +265,12 @@
        const progress=window.noctraWatchState?.progressElement?.(m,'noctra-episode-progress');
        if(progress)main.querySelector('.noctra-episode-text')?.append(progress);
        row.append(main);
+       row.dataset.fileId=String(m.fileId||'');
+       if(window.noctraCloud?.setWatched&&m.fileId){
+         const seen=document.createElement('button');seen.type='button';seen.className='noctra-episode-seen';
+         seen.onclick=()=>window.noctraCloud.setWatched(m,!window.noctraCloud.isWatched(m));
+         row.append(seen);
+       }
        if(isAdmin()&&m.cloud){
          const edit=document.createElement('button');edit.type='button';
          edit.className='noctra-episode-edit';edit.textContent='Editar';
@@ -260,6 +280,7 @@
        }
        list.append(row);
      }
+     syncEpisodeSeen();
      list.scrollTop=0;
    }
    keys.forEach((key,i)=>{

@@ -4,6 +4,16 @@ const KEY='noctra.catalog.v1';
 let movies=[],page='home',genre='Todas',editing=null,active=null,storageOK=true;
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function driveId(s){try{const u=new URL(s);if(u.protocol!=='https:'||u.hostname!=='drive.google.com')return null;const id=u.pathname.match(/^\/file\/d\/([\w-]+)(?:\/|$)/)?.[1]||(u.pathname==='/open'?u.searchParams.get('id'):null);return id&&/^[\w-]{10,}$/.test(id)?id:null;}catch{return null;}}
+// Búsqueda: ignora tildes y mayúsculas; cada palabra debe aparecer en el título, género, año o (si tiene 4+ letras) la sinopsis.
+function searchNorm(s){return String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');}
+function matchesTerm(m,term){
+ const words=searchNorm(term).split(/\s+/).filter(Boolean);
+ if(!words.length)return true;
+ const head=searchNorm([m.title,m.seriesTitle,m.seriesName,m.episodeTitle,m.genre,m.year].filter(Boolean).join(' '));
+ const full=head+' '+searchNorm(m.description||'');
+ return words.every(w=>(w.length>=4?full:head).includes(w));
+}
+window.antooMatch=matchesTerm;
 function posterURL(s){if(!s)return '';try{const u=new URL(s);if(u.protocol!=='https:')return '';if(u.hostname==='image.tmdb.org'){const p=u.pathname.split('/');if(p[1]==='t'&&p[2]==='p'&&['w','h'].includes(p[3]?.[0])&&Number.isFinite(Number(p[3].slice(1))))p[3]='w780';u.pathname=p.join('/');}return u.href;}catch{return '';}}
 window.antooPosterHD=posterURL;
 function validMovie(m){return m&&typeof m.id==='string'&&typeof m.title==='string'&&m.title.trim()&&m.title.length<=100&&driveId(m.drive)&&Array.isArray(m.variants)&&m.variants.length<=8&&m.variants.every(v=>v&&typeof v.label==='string'&&v.label.length<=40&&driveId(v.url));}
@@ -59,7 +69,7 @@ function render(){
  const term=$('#search').value.trim().toLocaleLowerCase('es');
  const viewingSeries=window.noctraMediaCategory==='series'&&!term;
  let list=[...(viewingSeries?[]:local.filter(m=>!m.seriesName)),...(window.serverMovies||[]).filter(m=>!m.seriesName)]
-   .filter(m=>(page!=='list'||m.saved)&&(genre==='Todas'||m.genre===genre)&&(!$('#year-filter').value||String(m.year)===$('#year-filter').value)&&m.title.toLocaleLowerCase('es').includes(term));
+   .filter(m=>(page!=='list'||m.saved)&&(genre==='Todas'||m.genre===genre)&&(!$('#year-filter').value||String(m.year)===$('#year-filter').value)&&matchesTerm(m,term));
  const unique=new Set();
  list=list.filter(m=>{const key=m.fileId||m.id;if(unique.has(key))return false;unique.add(key);return true;});
  const sortBy=$('#sort').value;

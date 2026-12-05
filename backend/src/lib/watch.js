@@ -1,4 +1,5 @@
 import { now, DAY, json, fail, input } from './util.js';
+import { resolveProfile } from './profiles.js';
 
 export async function ensureWatchTables(db) {
   await db.batch([
@@ -17,12 +18,13 @@ export async function ensureWatchTables(db) {
 }
 export const validMediaId = s => typeof s === 'string' && /^gdrive-[A-Za-z0-9_-]{10,150}$/.test(s);
 export async function watchProgress(db, req, me) {
+  const profile = await resolveProfile(db, req, me);
   if (req.method === 'GET') {
     const rows = await db
       .prepare(
-        'SELECT c.file_id AS fileId,p.position,p.duration,p.updated_at AS updated FROM watch_progress p JOIN catalog c ON c.id=p.media_id WHERE p.user_id=? ORDER BY p.updated_at DESC LIMIT 100'
+        'SELECT c.file_id AS fileId,p.position,p.duration,p.updated_at AS updated FROM profile_progress p JOIN catalog c ON c.id=p.media_id WHERE p.profile_id=? ORDER BY p.updated_at DESC LIMIT 100'
       )
-      .bind(me.id)
+      .bind(profile.id)
       .all();
     return json({ progress: (rows.results || []).map(x => ({ ...x, updated: Number(x.updated) * 1000 })) });
   }
@@ -30,6 +32,14 @@ export async function watchProgress(db, req, me) {
     mediaId = v.mediaId,
     position = Number(v.position),
     duration = Number(v.duration);
+  if (v.remove === true) {
+    if (!validMediaId(mediaId)) return fail('Progreso de reproducción inválido.', 400);
+    await db
+      .prepare('DELETE FROM profile_progress WHERE profile_id=? AND media_id=?')
+      .bind(profile.id, mediaId)
+      .run();
+    return json({ ok: true, removed: true });
+  }
   if (
     !validMediaId(mediaId) ||
     !Number.isFinite(position) ||
@@ -43,15 +53,25 @@ export async function watchProgress(db, req, me) {
   const exists = await db.prepare('SELECT id FROM catalog WHERE id=?').bind(mediaId).first();
   if (!exists) return fail('Película inexistente.', 404);
   if (v.completed === true || (duration > 0 && position / duration >= 0.96)) {
-    await db.prepare('DELETE FROM watch_progress WHERE user_id=? AND media_id=?').bind(me.id, mediaId).run();
+    await db.batch([
+      db.prepare('DELETE FROM profile_progress WHERE profile_id=? AND media_id=?').bind(profile.id, mediaId),
+      db
+        .prepare('INSERT OR IGNORE INTO profile_watched(profile_id,media_id,created_at) VALUES(?,?,?)')
+        .bind(profile.id, mediaId, now())
+    ]);
     return json({ ok: true, completed: true });
   }
   if (position < 1) return json({ ok: true });
   await db
     .prepare(
-      'INSERT INTO watch_progress(user_id,media_id,position,duration,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id,media_id) DO UPDATE SET position=excluded.position,duration=excluded.duration,updated_at=excluded.updated_at'
+      'INSERT INTO profile_progress(profile_id,media_id,position,duration,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,media_id) DO UPDATE SET position=excluded.position,duration=excluded.duration,updated_at=excluded.updated_at'
     )
-    .bind(me.id, mediaId, Math.round(position), Math.round(duration), now())
+    .bind(profile.id, mediaId, Math.round(position), Math.round(duration), now())
+    .run();
+  // Si vuelve a verlo desde cero, deja de figurar como «visto».
+  await db
+    .prepare('DELETE FROM profile_watched WHERE profile_id=? AND media_id=?')
+    .bind(profile.id, mediaId)
     .run();
   return json({ ok: true });
 }

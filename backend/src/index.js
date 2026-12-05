@@ -32,6 +32,15 @@ import {
   updateSuggestion
 } from './lib/suggestions.js';
 import { ensureWatchTables, watchProgress, recordWatchEvent, adminActivity } from './lib/watch.js';
+import {
+  profilesIndex,
+  createProfile,
+  updateProfile,
+  deleteProfile,
+  profileData,
+  setFavorites,
+  setWatched
+} from './lib/profiles.js';
 import { metadataKey, getCatalog, saveCatalog } from './lib/catalog.js';
 import {
   searchMetadata,
@@ -118,6 +127,20 @@ export default {
         } else if (path === '/api/watch/progress' && ['GET', 'POST'].includes(request.method)) {
           await ensureWatchTables(env.DB);
           response = await watchProgress(env.DB, request, me);
+        } else if (path === '/api/profiles' && request.method === 'GET') {
+          response = await profilesIndex(env.DB, me);
+        } else if (path === '/api/profiles' && request.method === 'POST') {
+          response = await createProfile(env.DB, request, me);
+        } else if (/^\/api\/profiles\/\d+$/.test(path) && request.method === 'PATCH') {
+          response = await updateProfile(env.DB, request, me, Number(path.split('/').pop()));
+        } else if (/^\/api\/profiles\/\d+$/.test(path) && request.method === 'DELETE') {
+          response = await deleteProfile(env.DB, me, Number(path.split('/').pop()));
+        } else if (path === '/api/profile/data' && request.method === 'GET') {
+          response = await profileData(env.DB, request, me);
+        } else if (path === '/api/profile/favorites' && request.method === 'POST') {
+          response = await setFavorites(env.DB, request, me);
+        } else if (path === '/api/profile/watched' && request.method === 'POST') {
+          response = await setWatched(env.DB, request, me);
         } else if (path === '/api/watch/event' && request.method === 'POST') {
           await ensureWatchTables(env.DB);
           response = await recordWatchEvent(env.DB, request, me);
