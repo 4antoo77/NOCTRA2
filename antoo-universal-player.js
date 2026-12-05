@@ -2178,14 +2178,28 @@
       }
     }
 
+    // Pide el primer byte del video: si el servidor responde con un error JSON, devuelve su mensaje.
+    async function explainSourceFailure() {
+      try {
+        const r = await fetch(url, { headers: { Range: 'bytes=0-0' }, cache: 'no-store' });
+        if (r.ok) return '';
+        const data = await r.json().catch(() => null);
+        return data && typeof data.error === 'string' ? data.error : '';
+      } catch {
+        return '';
+      }
+    }
+
     async function attemptFailover(reason) {
       if (disposed || myRun !== runCounter) return;
       failedEngines.add(currentEngine);
       const next = engineChain.find(e => !failedEngines.has(e));
       if (!next) {
         hideLoader();
-        setHintText(`No se pudo reproducir el video con ningún motor (${reason}). Comprueba tu conexión o abre el archivo en Drive.`);
-        showOsd('No se pudo abrir el video', { side: 'top', durationMs: 3000 });
+        // Si el servidor explica el motivo (cuota de Drive, archivo borrado…), se lo mostramos al usuario.
+        const why = await explainSourceFailure();
+        setHintText(why || `No se pudo reproducir el video con ningún motor (${reason}). Comprueba tu conexión o avisa al administrador.`);
+        showOsd(why ? 'Video no disponible' : 'No se pudo abrir el video', { side: 'top', durationMs: 3000 });
         return;
       }
       const resumePos = Math.max(resumeAt, adapter?.getCurrentTime?.() || 0);

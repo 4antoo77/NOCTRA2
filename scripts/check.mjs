@@ -43,7 +43,8 @@ for (const file of files) {
 // 3. Check CSS brace balance
 for (const file of files) {
   if (!file.endsWith('.css')) continue;
-  const text = fs.readFileSync(file, 'utf8')
+  const text = fs
+    .readFileSync(file, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
   let depth = 0;
@@ -67,9 +68,10 @@ for (const file of files) {
     if (/^(?:https?:|data:|#|mailto:|javascript:)/i.test(ref)) continue;
     const clean = ref.split(/[?#]/)[0];
     if (!clean) continue;
-    const resolved = clean.startsWith('/') || hasBaseRoot
-      ? path.resolve(ROOT, clean.replace(/^\/+/, ''))
-      : path.resolve(path.dirname(file), clean);
+    const resolved =
+      clean.startsWith('/') || hasBaseRoot
+        ? path.resolve(ROOT, clean.replace(/^\/+/, ''))
+        : path.resolve(path.dirname(file), clean);
     if (!fs.existsSync(resolved)) {
       errors.push(`Missing asset referenced in ${path.relative(ROOT, file)}: ${ref}`);
     }

@@ -31,7 +31,7 @@ $('#search').addEventListener('keydown',e=>{
     else render();
   }
 });
-$('#sort').onchange=render;
+$('#sort').onchange=render;$('#year-filter').onchange=render;
 $$('#filters [data-genre]').forEach(b=>b.addEventListener('click',()=>{
  genre=b.dataset.genre;
  $$('#filters [data-genre]').forEach(c=>{
@@ -41,7 +41,16 @@ $$('#filters [data-genre]').forEach(b=>b.addEventListener('click',()=>{
  });
  render();
 }));
+// Filtro por año: solo muestra los años que existen en el catálogo de películas.
+function syncYearOptions(){
+ const sel=$('#year-filter');if(!sel)return;
+ const years=[...new Set((window.serverMovies||[]).filter(m=>!m.seriesName&&/^\d{4}$/.test(String(m.year||''))).map(m=>String(m.year)))].sort((a,b)=>b-a);
+ const key=years.join(',');
+ if(sel.dataset.years!==key){const keep=sel.value;sel.dataset.years=key;sel.replaceChildren(new Option('Todos los años',''));years.forEach(y=>sel.append(new Option(y,y)));sel.value=years.includes(keep)?keep:'';}
+ sel.hidden=years.length<2||window.noctraMediaCategory==='series';
+}
 function render(){
+ syncYearOptions();
  // Carousel metadata/image problems must never hide the actual video catalog.
  try{noctraSpotlight.update();}catch(e){console.warn('ANTOO PELIS spotlight render failed:',e);}
  const local=window.noctraCloud?.user?.role==='admin'?movies:[];
@@ -50,10 +59,14 @@ function render(){
  const term=$('#search').value.trim().toLocaleLowerCase('es');
  const viewingSeries=window.noctraMediaCategory==='series'&&!term;
  let list=[...(viewingSeries?[]:local.filter(m=>!m.seriesName)),...(window.serverMovies||[]).filter(m=>!m.seriesName)]
-   .filter(m=>(page!=='list'||m.saved)&&(genre==='Todas'||m.genre===genre)&&m.title.toLocaleLowerCase('es').includes(term));
+   .filter(m=>(page!=='list'||m.saved)&&(genre==='Todas'||m.genre===genre)&&(!$('#year-filter').value||String(m.year)===$('#year-filter').value)&&m.title.toLocaleLowerCase('es').includes(term));
  const unique=new Set();
  list=list.filter(m=>{const key=m.fileId||m.id;if(unique.has(key))return false;unique.add(key);return true;});
- if($('#sort').value==='az')list.sort((a,b)=>a.title.localeCompare(b.title,'es'));else list.sort((a,b)=>(b.added||0)-(a.added||0));
+ const sortBy=$('#sort').value;
+ if(sortBy==='az')list.sort((a,b)=>a.title.localeCompare(b.title,'es'));
+ else if(sortBy==='rating')list.sort((a,b)=>(Number(b.rating)||0)-(Number(a.rating)||0)||a.title.localeCompare(b.title,'es'));
+ else if(sortBy==='year')list.sort((a,b)=>(Number(b.year)||0)-(Number(a.year)||0)||a.title.localeCompare(b.title,'es'));
+ else list.sort((a,b)=>(b.added||0)-(a.added||0));
  $('#real-grid').innerHTML=list.map(m=>`<button class="movie-card" data-id="${esc(m.id)}" data-file-id="${esc(m.fileId||'')}" aria-label="Abrir ${esc(m.title)}"><div class="poster"><img src="${esc(posterURL(m.poster)||'assets/mountain.svg')}" alt="" loading="lazy">${!m.poster?`<div class="poster-text">${esc(m.title)}<small>TU COLECCIÓN</small></div>`:''}</div><div class="card-info"><strong>${esc(m.title)}</strong><span>${m.saved?'✓':'↗'}</span></div><p>${esc(m.genre||'Película')}${m.year?' · '+esc(m.year):''}</p></button>`).join('');
  window.noctraWatchState?.decorateCards?.();
  $('#real-grid').querySelectorAll('img').forEach(i=>i.onerror=()=>{i.onerror=null;i.src='assets/mountain.svg';});

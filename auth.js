@@ -10,10 +10,26 @@
   const rememberInput=$('login-remember');
   const readStorage=(store,key)=>{try{return store.getItem(key)||'';}catch{return '';}};
   const clearSession=()=>{try{sessionStorage.removeItem('noctra2.token');localStorage.removeItem(rememberedKey);}catch{}};
-  let token=readStorage(sessionStorage,'noctra2.token')||readStorage(localStorage,rememberedKey),me=null,loaded=false,cloud=[];
+  // Sesión por cookie HttpOnly: se activa sola cuando la API está bajo el mismo sitio (p. ej. api.antooserver.win)
+  // y se puede forzar con COOKIE_SESSIONS en config.js. Así el token nunca queda al alcance del JavaScript.
+  const PUBLIC_SUFFIXES=new Set(['workers.dev','github.io','pages.dev','netlify.app','vercel.app']);
+  function sameSiteApi(){
+    try{
+      const site=h=>h.split('.').slice(-2).join('.');
+      const a=site(new URL(root).hostname),b=site(location.hostname);
+      return a===b&&a.includes('.')&&!PUBLIC_SUFFIXES.has(a);
+    }catch{return false;}
+  }
+  const cookieMode=cfg.COOKIE_SESSIONS===true||(cfg.COOKIE_SESSIONS!==false&&validApi&&sameSiteApi());
+  let token=cookieMode?'':readStorage(sessionStorage,'noctra2.token')||readStorage(localStorage,rememberedKey),me=null,loaded=false,cloud=[];
+  if(cookieMode){
+    // Elimina tokens guardados por versiones anteriores: ya no hacen falta y un XSS podría robarlos.
+    try{sessionStorage.removeItem('noctra2.token');}catch{}
+  }
   if(rememberInput)rememberInput.checked=!!readStorage(localStorage,rememberedKey);
   function saveSession(value,remember){
-    clearSession();token=value;
+    clearSession();token=cookieMode?'':value;
+    if(cookieMode){try{if(remember)localStorage.setItem(rememberedKey,'1');}catch{}return;}
     try{(remember?localStorage:sessionStorage).setItem(remember?rememberedKey:'noctra2.token',value);}catch{
       // Browsers in private mode may forbid persistent storage.
       try{sessionStorage.setItem('noctra2.token',value);}catch{}
@@ -83,7 +99,7 @@
     if(!validApi)throw Error('Falta configurar la URL del Worker en config.js.');
     const headers={'Content-Type':'application/json',...(opts.headers||{})};
     if(token)headers.Authorization='Bearer '+token;
-    const response=await fetch(root+path,{method:opts.method||'GET',headers,body:opts.body===undefined?undefined:JSON.stringify(opts.body),cache:'no-store',mode:'cors',keepalive:Boolean(opts.keepalive)});
+    const response=await fetch(root+path,{method:opts.method||'GET',headers,body:opts.body===undefined?undefined:JSON.stringify(opts.body),cache:'no-store',mode:'cors',credentials:cookieMode?'include':'omit',keepalive:Boolean(opts.keepalive)});
     let data={};try{data=await response.json();}catch{}
     if(!response.ok)throw Error(data.error||'Error de conexión ('+response.status+').');return data;
   }
@@ -335,11 +351,15 @@
           notice.hidden=true;
           hint.textContent='';hint.hidden=true;
         });
-        el.addEventListener('error',()=>{
+        el.addEventListener('error',async()=>{
           if(playId!==playRequest)return;
           notice.hidden=true;
-          window.noctraWatchState?.reportError?.(m,'MEDIA_FORMAT');
-          hint.textContent='No se pudo abrir este archivo. Comprueba el formato y la conexión.';
+          // Si el servidor explica el motivo (cuota de Drive, archivo borrado…), lo mostramos tal cual.
+          let why='';
+          try{const r=await fetch(signed.url,{headers:{Range:'bytes=0-0'},cache:'no-store'});if(!r.ok){const d=await r.json().catch(()=>null);why=d&&typeof d.error==='string'?d.error:'';}}catch{}
+          if(playId!==playRequest)return;
+          window.noctraWatchState?.reportError?.(m,why?'NETWORK':'MEDIA_FORMAT');
+          hint.textContent=why||'No se pudo abrir este archivo. Comprueba el formato y la conexión.';
           hint.hidden=false;
         });
         activePlayer=el;
@@ -386,6 +406,35 @@
     async logout(){try{await request('/api/logout',{method:'POST'});}catch{}clearSession();token='';location.reload();}
   };
   window.noctraCloud=cloudApi;
+  cloudApi.changePassword=()=>openPasswordDialog(false);
+  // Diálogo de cambio de contraseña. En modo `forced` (cuenta con contraseña corta) no se puede cerrar sin cambiarla.
+  function openPasswordDialog(forced){
+    $('noctra-password-dialog')?.remove();
+    const d=document.createElement('dialog');d.id='noctra-password-dialog';d.className='noctra-pw-dialog';
+    const f=document.createElement('form');
+    const title=document.createElement('h2');title.textContent=forced?'Actualiza tu contraseña':'Cambiar contraseña';
+    const note=document.createElement('p');note.className='admin-note';
+    note.textContent=forced?'Tu contraseña actual es demasiado corta. Elige una nueva de al menos 8 caracteres para seguir usando ANTOO PELIS.':'La nueva contraseña debe tener al menos 8 caracteres. Se cerrarán tus otras sesiones abiertas.';
+    const field=(label,id,auto)=>{const l=document.createElement('label');l.textContent=label;const i=document.createElement('input');i.type='password';i.id=id;i.required=true;i.autocomplete=auto;i.minLength=id==='pw-current'?1:8;i.maxLength=128;l.append(i);return [l,i];};
+    const [lc,cur]=field('Contraseña actual','pw-current','current-password');
+    const [ln,nxt]=field('Nueva contraseña','pw-next','new-password');
+    const [lr,rep]=field('Repite la nueva contraseña','pw-repeat','new-password');
+    const err=document.createElement('p');err.className='admin-error';err.setAttribute('role','alert');
+    const row=document.createElement('div');row.className='button-row';
+    const ok=document.createElement('button');ok.type='submit';ok.className='primary';ok.textContent='Guardar contraseña';row.append(ok);
+    if(!forced){const no=document.createElement('button');no.type='button';no.className='secondary';no.textContent='Cancelar';no.onclick=()=>d.close();row.append(no);}
+    f.append(title,note,lc,ln,lr,err,row);d.append(f);
+    f.addEventListener('submit',async e=>{
+      e.preventDefault();err.textContent='';
+      if(nxt.value!==rep.value){err.textContent='Las contraseñas nuevas no coinciden.';return;}
+      ok.disabled=true;
+      try{await request('/api/me/password',{method:'POST',body:{current:cur.value,next:nxt.value}});d.close();if(typeof toast==='function')toast('Contraseña actualizada.');}
+      catch(e2){err.textContent=e2.message;}finally{ok.disabled=false;}
+    });
+    if(forced)d.addEventListener('cancel',e=>e.preventDefault());
+    d.addEventListener('close',()=>d.remove());
+    document.body.append(d);d.showModal();cur.focus();
+  }
   function script(src){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>reject(Error('No se pudo cargar '+src));document.body.append(s);});}
   // Avatar URLs are stored on each account by the API.
   let avatarUrls=Object.create(null);
@@ -449,8 +498,24 @@
       finally{submit.disabled=false;}
     };
   }
+  // Esqueleto de carga: filas de tarjetas grises animadas mientras llega el catálogo.
+  function catalogSkeleton(show){
+    let sk=$('noctra-skeleton');
+    if(!show){sk?.remove();return;}
+    if(sk)return;
+    sk=document.createElement('div');sk.id='noctra-skeleton';sk.setAttribute('role','status');sk.setAttribute('aria-label','Cargando catálogo');
+    for(let r=0;r<2;r++){
+      const row=document.createElement('div');row.className='sk-row';
+      const t=document.createElement('div');t.className='sk-title';row.append(t);
+      const rail=document.createElement('div');rail.className='sk-rail';
+      for(let i=0;i<8;i++){const c=document.createElement('div');c.className='sk-card';rail.append(c);}
+      row.append(rail);sk.append(row);
+    }
+    const hero=$('hero');
+    if(hero)hero.after(sk);else $('catalog')?.before(sk);
+  }
   function userbar(){const box=document.createElement('div');box.className='noctra-userbar';const name=document.createElement('button');name.type='button';name.className='antoo-profile-trigger';name.append(avatarNode(me.username),document.createTextNode(me.username));name.onclick=openProfile;box.append(name);if(me.role==='admin'){const b=document.createElement('button');b.textContent='Administrar';b.onclick=()=>openAdmin();box.append(b);}const exit=document.createElement('button');exit.textContent='Salir';exit.onclick=cloudApi.logout;box.append(exit);document.querySelector('.header-right').append(box);}
-  async function activate(user){me=user;setAvatar(me.username,me.avatarUrl||'');form.reset();$('noctra-login').hidden=true;$('auth-loading').hidden=true;document.body.classList.remove('auth-locked');if(!loaded){await script('app.js?v=20261013-series-poster-only2');await script('drive.js?v=20261013-series-poster-only2');await script('watch-state.js?v=20261013-resume1');await script('responsive.js?v=20261013-mobile-refresh34');loaded=true;userbar();
+  async function activate(user){me=user;setAvatar(me.username,me.avatarUrl||'');form.reset();$('noctra-login').hidden=true;$('auth-loading').hidden=true;document.body.classList.remove('auth-locked');if(!loaded){await script('app.js?v=b6899707');await script('drive.js?v=84a53e36');await script('watch-state.js?v=a3775abd');await script('responsive.js?v=c16e59a9');loaded=true;userbar();
     document.body.classList.toggle('noctra-admin',me.role==='admin');
     if(me.role!=='admin'){
       document.querySelectorAll('[data-add], #editor, #import, #export, #import-file').forEach(el=>{el.hidden=true;el.disabled=true;});
@@ -461,14 +526,16 @@
       document.querySelectorAll('.banner .primary, .empty .text-button, header .add-top').forEach(b=>{b.textContent='Ver películas';b.onclick=()=>{document.querySelector('#catalog').scrollIntoView({behavior:'smooth'});};});document.querySelector('.showcase')?.setAttribute('hidden','');
       const panel=document.querySelector('.drive-panel');if(panel)panel.hidden=true;
     }
+    catalogSkeleton(true);
     try{await cloudApi.reloadCatalog();}
     catch(e){console.warn('ANTOO PELIS catalog read failed:',e);}
+    finally{catalogSkeleton(false);}
     await window.noctraWatchState?.syncFromServer?.();
     // Automatic TMDB processing starts on admin login; no per-title clicks.
     if(me.role==='admin')void window.noctraMetadataAdmin?.autoStart?.(cloudApi,request);
   }}
-  async function init(){try{if(!validApi){msg('Configura primero Cloudflare: abre config.js y reemplaza TU-WORKER.');return;}const s=await request('/api/status');setup.hidden=!!s.ready;form.hidden=!s.ready;if(token&&s.ready){try{const v=await request('/api/me');await activate(v.user);}catch(e){if(/401|403|caduc|expir|inválid|invalid|autorizad|sesión/i.test(e.message)){clearSession();token='';msg('Tu sesión terminó. Inicia sesión de nuevo.');}else throw e;}}}catch(e){msg(e.message);if(me)catalogNotice('No se pudo completar el inicio del catálogo: '+e.message);}finally{document.body.classList.remove('auth-checking');$('auth-loading').hidden=true;if(document.body.classList.contains('auth-locked'))$('noctra-login').hidden=false;}}
-  form.addEventListener('submit',async e=>{e.preventDefault();msg('');$('login-submit').disabled=true;try{const d=await request('/api/login',{method:'POST',body:{username:$('login-username').value.trim(),password:$('login-password').value,remember:!!rememberInput?.checked}});saveSession(d.token,!!rememberInput?.checked);await activate(d.user);}catch(e){msg(e.message);}finally{$('login-submit').disabled=false;}});
+  async function init(){try{if(!validApi){msg('Configura primero Cloudflare: abre config.js y reemplaza TU-WORKER.');return;}const s=await request('/api/status');setup.hidden=!!s.ready;form.hidden=!s.ready;if((token||cookieMode)&&s.ready){try{const v=await request('/api/me');await activate(v.user);}catch(e){if(/401|403|caduc|expir|inválid|invalid|autorizad|sesión/i.test(e.message)){const hadToken=!!token;clearSession();token='';if(hadToken)msg('Tu sesión terminó. Inicia sesión de nuevo.');}else throw e;}}}catch(e){msg(e.message);if(me)catalogNotice('No se pudo completar el inicio del catálogo: '+e.message);}finally{document.body.classList.remove('auth-checking');$('auth-loading').hidden=true;if(document.body.classList.contains('auth-locked'))$('noctra-login').hidden=false;}}
+  form.addEventListener('submit',async e=>{e.preventDefault();msg('');$('login-submit').disabled=true;try{const d=await request('/api/login',{method:'POST',body:{username:$('login-username').value.trim(),password:$('login-password').value,remember:!!rememberInput?.checked,cookie:cookieMode}});saveSession(d.token||'',!!rememberInput?.checked);await activate(d.user);if(d.passwordWeak)openPasswordDialog(true);}catch(e){msg(e.message);}finally{$('login-submit').disabled=false;}});
   setup.addEventListener('submit',async e=>{e.preventDefault();msg('');$('setup-submit').disabled=true;try{await request('/api/setup',{method:'POST',body:{bootstrapSecret:$('setup-secret').value,username:$('setup-username').value.trim(),password:$('setup-password').value}});$('setup-secret').value='';$('setup-password').value='';setup.hidden=true;form.hidden=false;msg('Administrador creado. Inicia sesión.');}catch(e){msg(e.message);}finally{$('setup-submit').disabled=false;}});
   async function openAdmin(){
     if(me?.role!=='admin')return;
@@ -575,10 +642,11 @@
   async function loadActivity(){
     const box=$('admin-activity');if(!box)return;if(!box.children.length)box.textContent='Cargando actividad…';
     try{
-      const [data,usersData,sugData]=await Promise.all([
+      const [data,usersData,sugData,health]=await Promise.all([
         request('/api/admin/activity?days=30'),
         request('/api/admin/users').catch(()=>null),
-        request('/api/admin/suggestions').catch(()=>null)
+        request('/api/admin/suggestions').catch(()=>null),
+        request('/api/admin/health').catch(()=>null)
       ]);
       if(sugData?.suggestions){sugRows=sugData.suggestions.slice().sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1)||Number(b.createdAt)-Number(a.createdAt));setSugBadge();}
       const totals=Object.fromEntries((data.summary||[]).map(x=>[x.event_type,Number(x.total)||0]));
@@ -606,8 +674,32 @@
         list('Actividad por usuario',data.topUsers||[],'Aún no hay actividad de usuarios.',x=>row(x.username,x.plays+' reproducciones'))
       );
       const errs=list('Errores recientes',data.recentErrors||[],'No hay errores reportados en este periodo.',x=>row(x.title+' · '+x.errorCode,x.username+' · '+fmtDate(x.createdAt)));
-      box.replaceChildren(cards,grid,errs);
+      box.replaceChildren(...(health?[systemHealthBlock(health)]:[]),cards,grid,errs);
     }catch(e){box.textContent='No se pudo cargar la actividad: '+e.message;}
+  }
+  // Estado del sistema: acceso a Google Drive (único punto de falla del streaming) y copias de seguridad.
+  function systemHealthBlock(h){
+    const sec=mk('section','admin-block admin-health');sec.append(mk('h4',null,'Estado del sistema'));
+    const ol=mk('ul','admin-rank admin-health-list');
+    const row=(main,meta,bad)=>{const li=mk('li',bad?'is-bad':'');li.append(mk('strong',null,main),mk('span',null,meta));return li;};
+    const d=h.drive||{};
+    const gb=n=>(n/1073741824).toFixed(1)+' GB';
+    if(!d.configured&&d.ok!==null)ol.append(row('Google Drive','No configurado: la reproducción privada está desactivada.',true));
+    else if(d.ok===true)ol.append(row('Google Drive ✓','Acceso correcto'+(d.limit?' · '+gb(d.usage)+' de '+gb(d.limit)+' usados':'')+(d.checkedAt?' · '+fmtDate(d.checkedAt):'')));
+    else if(d.ok===false)ol.append(row('Google Drive ✕',(d.error||'Sin acceso')+' Renueva GOOGLE_REFRESH_TOKEN.',true));
+    else ol.append(row('Google Drive','Aún sin comprobar.'));
+    const b=h.backup||{};
+    if(!b.configured)ol.append(row('Copias de seguridad','Desactivadas: falta el bucket R2 «BACKUPS» (ver README).',true));
+    else if(b.last?.ok)ol.append(row('Copias de seguridad ✓',b.last.key+' · '+b.last.rows+' filas · '+fmtDate(b.last.updatedAt)));
+    else ol.append(row('Copias de seguridad',b.last?.error||'Aún no se ha creado ninguna.',!!b.last));
+    ol.append(row('Alertas',h.alerts?'Activas (webhook configurado).':'Sin webhook: solo quedan en los registros de Cloudflare.'));
+    sec.append(ol);
+    const actions=mk('div','admin-actions');
+    const act=(label,fn)=>{const x=mk('button','secondary',label);x.type='button';x.onclick=async()=>{x.disabled=true;try{await fn();await loadActivity();}catch(e){x.textContent=e.message;}finally{x.disabled=false;}};actions.append(x);};
+    act('Comprobar Drive ahora',()=>request('/api/admin/health?refresh=1'));
+    if(b.configured)act('Crear copia ahora',()=>request('/api/admin/backup',{method:'POST'}));
+    sec.append(actions);
+    return sec;
   }
   let adminUsers=[];
   async function listUsers(){

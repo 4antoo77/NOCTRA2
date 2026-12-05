@@ -3,14 +3,33 @@ main = "src/index.js"
 compatibility_date = "2026-10-01"
 workers_dev = true
 
+# --- API bajo tu dominio (recomendado: permite sesión por cookie HttpOnly) ---
+# Con el dominio en Cloudflare, quita el # y despliega; luego cambia API_BASE en config.js
+# a https://api.antooserver.win (ver README). Debe quedar antes de cualquier [tabla].
+# routes = [{ pattern = "api.antooserver.win", custom_domain = true }]
+
 # CAMBIA ESTE ORIGEN al URL real de GitHub Pages, SIN barra final.
 # Ejemplo: https://tuusuario.github.io
 [vars]
 PAGES_ORIGIN = "https://antooserver.win"
 
-# Automatically fills missing TMDB metadata even when no admin is online.
+# Cada 5 min: metadatos de TMDB, limpieza y comprobación horaria de Google Drive.
+# Cada día a las 07:00 UTC: copia de seguridad de D1 en R2 (si existe el bucket BACKUPS).
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["*/5 * * * *", "0 7 * * *"]
+
+# Registros y trazas en el panel de Cloudflare (Workers → Observability).
+[observability]
+enabled = true
+
+# --- Copias de seguridad diarias de D1 ---
+# El bucket ya está creado (npx wrangler r2 bucket create noctra2-backups).
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "noctra2-backups"
+
+# --- Avisos (opcional) ---
+# npx wrangler secret put ALERT_WEBHOOK_URL   (URL https de Discord/Slack/ntfy)
 
 [[d1_databases]]
 binding = "DB"
