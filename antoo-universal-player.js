@@ -302,7 +302,90 @@
     nextCancelBtn.className = 'aup-next-cancel';
     nextCancelBtn.textContent = 'Cerrar';
     nextActions.append(nextPlayBtn, nextCancelBtn);
-    nextCard.append(nextKicker, nextTitleEl, nextActions);
+    nextCancelBtn.textContent = 'Cancelar';
+    // Reproducción automática del siguiente episodio (se recuerda en este dispositivo).
+    const autoNextLabel = document.createElement('label');
+    autoNextLabel.className = 'aup-next-auto';
+    const autoNextInput = document.createElement('input');
+    autoNextInput.type = 'checkbox';
+    try { autoNextInput.checked = localStorage.getItem('noctra2.autonext') !== '0'; } catch { autoNextInput.checked = true; }
+    autoNextInput.addEventListener('change', () => {
+      try { localStorage.setItem('noctra2.autonext', autoNextInput.checked ? '1' : '0'); } catch {}
+      if (!autoNextInput.checked) stopNextCountdown();
+    });
+    autoNextLabel.append(autoNextInput, document.createTextNode(' Reproducir el siguiente automáticamente'));
+    nextCard.append(nextKicker, nextTitleEl, nextActions, autoNextLabel);
+    let nextTimer = 0;
+    let nextCancelled = false;
+    function stopNextCountdown() {
+      clearInterval(nextTimer);
+      nextTimer = 0;
+    }
+    // Al terminar el episodio: cuenta atrás de 10 s y pasa al siguiente (se puede cancelar).
+    function startNextCountdown() {
+      nextCard.hidden = false;
+      if (typeof onNextEpisode !== 'function' || nextCancelled || !autoNextInput.checked || nextTimer) {
+        if (!nextTimer) nextKicker.textContent = 'Episodio finalizado';
+        return;
+      }
+      let left = 10;
+      nextKicker.textContent = `Siguiente episodio en ${left} s`;
+      nextTimer = setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          stopNextCountdown();
+          nextCard.hidden = true;
+          void onNextEpisode();
+        } else nextKicker.textContent = `Siguiente episodio en ${left} s`;
+      }, 1000);
+    }
+
+    // «Saltar intro»: para episodios de series, durante los primeros minutos. Avanza un salto fijo
+    // (no hay marcas de intro en los archivos, así que es una ayuda manual).
+    const INTRO_SKIP_SEC = 85;
+    const introBtn = document.createElement('button');
+    introBtn.type = 'button';
+    introBtn.className = 'aup-intro-btn';
+    introBtn.hidden = true;
+    introBtn.textContent = 'Saltar intro';
+    introBtn.setAttribute('aria-label', `Saltar intro: avanzar ${INTRO_SKIP_SEC} segundos`);
+    let introDismissed = false;
+    const isEpisode = Boolean(media && media.seriesName);
+
+    // Ayuda de atajos de teclado (tecla ? o H).
+    const helpPanel = document.createElement('div');
+    helpPanel.className = 'aup-help';
+    helpPanel.hidden = true;
+    helpPanel.setAttribute('role', 'dialog');
+    helpPanel.setAttribute('aria-label', 'Atajos de teclado');
+    const helpRows = [
+      ['Espacio / K', 'Pausar o reanudar'],
+      ['← / J · → / L', 'Retroceder o avanzar 10 s'],
+      ['↑ / ↓', 'Volumen'],
+      ['M', 'Silenciar'],
+      ['F', 'Pantalla completa'],
+      ['C', 'Subtítulos'],
+      ['Z', 'Ajustar la imagen'],
+      ['0 – 9', 'Saltar al 0 % – 90 %'],
+      ['N', 'Siguiente episodio'],
+      ['I', 'Saltar intro'],
+      ['? / H', 'Mostrar u ocultar esta ayuda']
+    ];
+    const helpTitle = document.createElement('strong');
+    helpTitle.textContent = 'Atajos de teclado';
+    const helpList = document.createElement('dl');
+    for (const [k, d] of helpRows) {
+      const dt = document.createElement('dt');
+      dt.textContent = k;
+      const dd = document.createElement('dd');
+      dd.textContent = d;
+      helpList.append(dt, dd);
+    }
+    const helpClose = document.createElement('button');
+    helpClose.type = 'button';
+    helpClose.textContent = 'Cerrar';
+    helpClose.addEventListener('click', () => { helpPanel.hidden = true; });
+    helpPanel.append(helpTitle, helpList, helpClose);
 
     // Barra inferior (motor nativo)
     const bottombar = document.createElement('div');
@@ -779,6 +862,8 @@
       resumeToast,
       unlockBtn,
       nextCard,
+      introBtn,
+      helpPanel,
       bottombar,
       drawerBackdrop
     );
@@ -1352,6 +1437,9 @@
       diagResDd.textContent = res || 'Detectando…';
       diagEngineDd.textContent = core.ENGINE_LABELS[currentEngine] || currentEngine;
 
+      // Saltar intro: visible entre los 5 s y los 3 min de un episodio, mientras no se haya usado.
+      introBtn.hidden = !(isEpisode && !introDismissed && Number.isFinite(cur) && cur >= 5 && cur <= 180 && (!Number.isFinite(dur) || dur > 600));
+
       // Siguiente episodio
       if (typeof onNextEpisode === 'function' && Number.isFinite(dur) && dur > 60 && Number.isFinite(cur)) {
         const rem = dur - cur;
@@ -1449,10 +1537,7 @@
           showOsd('Temporizador completado', { side: 'top', durationMs: 2200 });
           return;
         }
-        if (typeof onNextEpisode === 'function') {
-          nextKicker.textContent = 'Episodio finalizado';
-          nextCard.hidden = false;
-        }
+        if (typeof onNextEpisode === 'function') startNextCountdown();
       };
 
       const onError = () => {
@@ -1786,10 +1871,7 @@
           showOsd('Temporizador completado', { side: 'top', durationMs: 2200 });
           return;
         }
-        if (typeof onNextEpisode === 'function') {
-          nextKicker.textContent = 'Episodio finalizado';
-          nextCard.hidden = false;
-        }
+        if (typeof onNextEpisode === 'function') startNextCountdown();
       };
 
       const onReadyFrame = () => {
@@ -2372,10 +2454,20 @@
     };
 
     nextPlayBtn.onclick = () => {
+      stopNextCountdown();
       nextCard.hidden = true;
       void onNextEpisode?.();
     };
-    nextCancelBtn.onclick = () => { nextCard.hidden = true; };
+    nextCancelBtn.onclick = () => {
+      nextCancelled = true;
+      stopNextCountdown();
+      nextCard.hidden = true;
+    };
+    introBtn.onclick = () => {
+      introDismissed = true;
+      introBtn.hidden = true;
+      seekBy(INTRO_SKIP_SEC);
+    };
 
     // --- Scrubbing en la línea de tiempo (mouse + touch) ---
     function ratioFromPointerEvent(e) {
@@ -2534,6 +2626,12 @@
       if (dialog && !dialog.open) return;
       if (e.target?.closest?.('input,textarea,select,[contenteditable="true"]')) return;
 
+      if (e.key === 'Escape' && !helpPanel.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        helpPanel.hidden = true;
+        return;
+      }
       if (e.key === 'Escape') {
         if (!drawerBackdrop.hidden) {
           e.preventDefault();
@@ -2593,6 +2691,19 @@
       } else if (key === 'f') {
         e.preventDefault();
         toggleFullscreen();
+      } else if (key === 'n' && typeof onNextEpisode === 'function') {
+        e.preventDefault();
+        stopNextCountdown();
+        void onNextEpisode();
+      } else if (key === 'i' && isEpisode) {
+        e.preventDefault();
+        introDismissed = true;
+        introBtn.hidden = true;
+        seekBy(INTRO_SKIP_SEC);
+      } else if (key === '?' || key === 'h') {
+        e.preventDefault();
+        helpPanel.hidden = !helpPanel.hidden;
+        awakeHud();
       } else if (key === 'z') {
         e.preventDefault();
         cycleAspect();
@@ -2631,6 +2742,7 @@
         clearTimeout(holdTimer);
         clearTimeout(tapSingleTimer);
         clearInterval(pollTimer);
+        clearInterval(nextTimer);
         releaseWakeLock();
         clearMediaSession();
         await exitFullscreen();

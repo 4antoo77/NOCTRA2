@@ -248,3 +248,38 @@ body.abyss-noctra #antoo-profile-dialog .antoo-profile-jokes{max-width:100%}
 #noctra-skeleton .sk-title,#noctra-skeleton .sk-card{background:linear-gradient(100deg,#1b1a22 30%,#2a2833 50%,#1b1a22 70%) 0 0/300% 100%;animation:noctra-shimmer 1.4s linear infinite}
 @keyframes noctra-shimmer{from{background-position:100% 0}to{background-position:-100% 0}}
 @media (prefers-reduced-motion:reduce){#noctra-skeleton .sk-title,#noctra-skeleton .sk-card{animation:none}}
+
+/* ─────────── Perfiles: avatares y pantalla «¿Quién está viendo?» ─────────── */
+.hp-avatar{width:34px;height:34px;flex:none;border-radius:50%;display:inline-grid;place-items:center;overflow:hidden;color:#fff;font-weight:700;font-size:17px;line-height:1;position:relative;border:1px solid rgba(255,255,255,.28);font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",system-ui,sans-serif}
+.hp-avatar img{width:100%;height:100%;object-fit:cover}
+.hp-avatar--md{width:52px;height:52px;font-size:27px}
+.hp-avatar--lg{width:116px;height:116px;font-size:58px}
+.hp-avatar--xl{width:clamp(96px,14vw,144px);height:clamp(96px,14vw,144px);font-size:clamp(48px,7vw,74px);border-width:2px}
+.hp-avatar--add{background:rgba(255,255,255,.08)!important;color:#fff;font-size:clamp(40px,6vw,60px);font-weight:300;border-style:dashed}
+html.hp-open,html.hp-open body{overflow:hidden}
+.hp-screen{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 20%,#241a3d 0,#0a0912 62%);color:#fff;overflow:auto;padding:28px 18px}
+.hp-box{width:min(920px,100%);text-align:center}
+.hp-title{margin:0 0 clamp(22px,4vw,44px);font:600 clamp(26px,4.4vw,46px)/1.1 "Helvetica Neue","Segoe UI",system-ui,sans-serif;letter-spacing:-.02em}
+.hp-grid{display:flex;flex-wrap:wrap;gap:clamp(16px,3vw,34px);justify-content:center;align-items:flex-start;margin-bottom:34px}
+.hp-tile{display:grid;justify-items:center;gap:12px;background:none;border:0;color:#bdb6cf;cursor:pointer;padding:6px;border-radius:14px;width:clamp(104px,16vw,164px);font:inherit}
+.hp-tile .hp-avatar{transition:transform .2s cubic-bezier(.2,.7,.2,1),box-shadow .2s ease}
+.hp-tile:hover,.hp-tile:focus-visible{color:#fff}
+.hp-tile:hover .hp-avatar,.hp-tile:focus-visible .hp-avatar{transform:scale(1.08);box-shadow:0 0 0 3px #fff}
+.hp-tile:focus-visible{outline:none}
+.hp-tile.is-current .hp-avatar{box-shadow:0 0 0 3px rgba(183,149,248,.9)}
+.hp-name{font-size:clamp(14px,1.6vw,18px);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.hp-edit-badge{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.52);font-size:clamp(28px,4vw,44px);color:#fff}
+.hp-actions{display:flex;justify-content:center;gap:12px}
+.hp-manage{min-width:210px;letter-spacing:.04em;text-transform:uppercase;font-size:13px}
+.hp-error{min-height:20px;margin:0 0 12px;color:#ffb1bf;font-size:14px}
+.hp-form{width:min(520px,100%);display:grid;gap:18px;text-align:left}
+.hp-form label{display:grid;gap:8px;font-size:14px;color:#d8d2e6}
+.hp-form input{font-size:18px;padding:13px 14px}
+.hp-picker{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:10px}
+.hp-pick{background:none;border:2px solid transparent;border-radius:50%;padding:2px;cursor:pointer;width:max-content}
+.hp-pick[aria-checked="true"]{border-color:#fff}
+.hp-pick:hover{border-color:rgba(255,255,255,.5)}
+.hp-row{display:flex;flex-wrap:wrap;gap:10px}
+.hp-delete{margin-left:auto;color:#ffb1bf!important;border-color:#ffb1bf66!important}
+.hp-close{position:absolute;right:16px;top:12px;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;font-size:26px;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.hp-tile .hp-avatar{transition:none}}

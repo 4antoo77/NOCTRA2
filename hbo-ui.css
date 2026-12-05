@@ -1225,3 +1225,169 @@ html body.abyss-noctra #noctra-admin-dialog #admin-metadata-slot .admin-note { m
 .admin-health-list li::before { content: none !important; }
 .admin-health-list li.is-bad strong { color: #ffa9be; }
 .admin-health .admin-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+/* ═══════════ Mejoras de interfaz (ux.js, perfiles, vistos, reanudar) ═══════════ */
+
+/* Fichas: reanudar, visto, calidad, quitar */
+.hbo-resume-badge {
+  position: absolute; left: 8px; bottom: 12px; z-index: 5; display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px 4px 7px; border-radius: 999px; background: rgba(0, 0, 0, .72); color: #fff; font: 600 12px/1 var(--hb-font);
+  backdrop-filter: blur(6px);
+}
+.hbo-resume-badge svg { width: 13px; height: 13px; }
+.hbo-tile--resume .hbo-art .noctra-card-progress { height: 5px; }
+.hbo-seen {
+  position: absolute; left: 8px; top: 8px; z-index: 5; display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px 3px 6px;
+  border-radius: 999px; background: rgba(20, 150, 90, .92); color: #fff; font: 700 11px/1 var(--hb-font);
+}
+.hbo-seen svg { width: 13px; height: 13px; }
+.hbo-quality {
+  position: absolute; right: 8px; bottom: 10px; z-index: 5; padding: 2px 6px; border-radius: 4px; background: rgba(0, 0, 0, .68);
+  border: 1px solid rgba(255, 255, 255, .5); color: #fff; font: 700 10px/1.3 var(--hb-font); letter-spacing: .04em;
+}
+.hbo-mini--drop { border-color: rgba(255, 255, 255, .45); }
+.hbo-seen-btn.is-on, .hbo-seen-btn[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; }
+.noctra-seen-badge {
+  position: absolute; left: 8px; top: 8px; z-index: 4; padding: 3px 8px; border-radius: 999px; background: rgba(20, 150, 90, .92);
+  color: #fff; font: 700 11px/1 var(--hb-font);
+}
+
+/* Episodios: marcar como visto */
+.noctra-episode-seen {
+  position: absolute; right: 14px; bottom: 12px; z-index: 3; min-height: 32px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, .35); background: rgba(0, 0, 0, .55); color: #e8e4f2; font: 600 12px/1 var(--hb-font);
+}
+.noctra-episode-seen:hover { background: #fff; color: #000; }
+.noctra-episode-seen[aria-pressed="true"] { background: rgba(20, 150, 90, .9); border-color: transparent; color: #fff; }
+.noctra-episode-entry.is-watched .noctra-episode-text strong { opacity: .62; }
+.hbo-mark-season { margin-left: auto; min-height: 38px; font-size: 13px; }
+
+/* Búsqueda con sugerencias */
+.noctra-global-search { position: relative; }
+.ux-suggest {
+  position: fixed; z-index: 1300; max-height: 70vh; overflow: auto;
+  padding: 6px; border-radius: 12px; background: rgba(18, 17, 26, .98); border: 1px solid rgba(255, 255, 255, .14);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .7);
+}
+.ux-suggest[hidden] { display: none; }
+.ux-suggest-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: none;
+  color: #fff; text-align: left; cursor: pointer; font: inherit;
+}
+.ux-suggest-item:hover, .ux-suggest-item.is-active { background: rgba(255, 255, 255, .12); }
+.ux-suggest-thumb { flex: none; width: 36px; height: 52px; border-radius: 4px; overflow: hidden; background: #2a2a32; }
+.ux-suggest-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ux-suggest-text { display: grid; gap: 3px; min-width: 0; }
+.ux-suggest-text strong { font: 600 14px/1.2 var(--hb-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ux-suggest-text small { color: var(--hb-muted); font-size: 12px; }
+.ux-suggest-empty { margin: 0; padding: 14px 12px; color: var(--hb-muted); font-size: 14px; }
+
+/* Vista previa al pasar el mouse */
+.ux-preview {
+  position: fixed; z-index: 1500; overflow: hidden; border-radius: 12px; background: #17161f; color: #fff;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .85), 0 0 0 1px rgba(255, 255, 255, .16); animation: ux-pop .18s cubic-bezier(.2, .7, .2, 1);
+}
+.ux-preview[hidden] { display: none; }
+.ux-preview-art { aspect-ratio: 16 / 9; background: #2a2a32; }
+.ux-preview-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ux-preview-body { display: grid; gap: 10px; padding: 14px 16px 16px; }
+.ux-preview-actions { display: flex; gap: 8px; align-items: center; }
+.ux-preview-play {
+  min-height: 38px; padding: 0 16px; border: 0; border-radius: 999px; background: #fff; color: #000; font: 700 13px/1 var(--hb-font); cursor: pointer;
+}
+.ux-preview-icon {
+  width: 38px; height: 38px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .6); background: rgba(0, 0, 0, .4); color: #fff;
+  font-size: 18px; line-height: 1; cursor: pointer;
+}
+.ux-preview-icon:hover { border-color: #fff; background: rgba(255, 255, 255, .15); }
+.ux-preview-title { font: 700 16px/1.25 var(--hb-font); }
+.ux-preview-chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: #d4d0e0; }
+.ux-preview-chips span { padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .1); }
+.ux-preview-desc {
+  margin: 0; font-size: 13px; line-height: 1.45; color: #c6c2d4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+@keyframes ux-pop { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+
+/* Apariencia dentro del perfil */
+.ux-appearance { display: grid; gap: 12px; margin: 18px 0 6px; padding-top: 16px; border-top: 1px solid var(--hb-line); text-align: left; }
+.ux-appearance h3 { margin: 0; font: 700 15px/1.2 var(--hb-font); }
+.ux-seg-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.ux-seg-label { font-size: 13px; color: var(--hb-muted); }
+.ux-seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, .08); }
+.ux-seg button { min-height: 34px; min-width: 52px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: #d4d0e0; font: 600 13px/1 var(--hb-font); cursor: pointer; }
+.ux-seg button[aria-checked="true"] { background: #fff; color: #000; }
+
+/* Instalar como app y aviso sin conexión */
+.ux-install {
+  position: fixed; z-index: 1400; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 14px; width: min(520px, calc(100vw - 24px)); padding: 12px 12px 12px 18px; border-radius: 14px;
+  background: rgba(22, 20, 32, .97); border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 16px 44px rgba(0, 0, 0, .7); color: #fff;
+}
+.ux-install-text { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.ux-install-text strong { font-size: 14px; }
+.ux-install-text span { font-size: 12.5px; color: #c6c2d4; }
+.ux-install-x { width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .08); color: #fff; font-size: 20px; cursor: pointer; }
+.ux-offline {
+  position: fixed; z-index: 1450; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 8px 14px; background: #7a2a3a; color: #fff; font: 600 13px/1.3 var(--hb-font);
+}
+.ux-offline[hidden] { display: none; }
+.ux-offline svg { width: 20px; height: 20px; flex: none; }
+
+/* Estados vacíos con ilustración */
+.empty-symbol[data-kind] { width: 72px; height: 72px; border: 0; color: #9f8fd0; }
+.empty-symbol[data-kind] svg { width: 100%; height: 100%; }
+.ux-empty-action { margin-top: 14px; min-height: 40px; font-size: 13px; }
+
+/* Movimiento: entrada suave de filas y respeto a «reducir movimiento» */
+.hbo-rail { animation: ux-rise .45s cubic-bezier(.2, .7, .2, 1) both; }
+.hbo-rail:nth-child(2) { animation-delay: .04s; }
+.hbo-rail:nth-child(3) { animation-delay: .08s; }
+.hbo-rail:nth-child(n+4) { animation-delay: .12s; }
+@keyframes ux-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+dialog.hbo-fullpage[open] { animation: ux-fade .22s ease both; }
+@keyframes ux-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .hbo-rail, dialog.hbo-fullpage[open], .ux-preview { animation: none !important; }
+  .hbo-art, .hbo-tile .hbo-tile-info, .hbo-mini { transition: none !important; }
+  .hbo-tile:hover .hbo-art { transform: none !important; }
+  html { scroll-behavior: auto !important; }
+}
+
+/* Foco visible para teclado y control remoto en toda la aplicación */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.hbo-tile-main:focus-visible .hbo-art { box-shadow: 0 0 0 3px #fff, 0 18px 40px rgba(0, 0, 0, .75); transform: scale(1.06); }
+
+/* Tamaño de letra (se aplica a toda la interfaz) */
+html[data-font="sm"] body { zoom: .92; }
+html[data-font="lg"] body { zoom: 1.12; }
+html[data-font="xl"] body { zoom: 1.25; }
+
+/* Tema claro (experimental): invierte la interfaz y vuelve a invertir imágenes y video para que se vean normales */
+html[data-theme="light"] { filter: invert(1) hue-rotate(180deg); background: #fff; }
+html[data-theme="light"] dialog:not(#player), html[data-theme="light"] .ux-suggest, html[data-theme="light"] .ux-preview,
+html[data-theme="light"] .ux-install, html[data-theme="light"] .hp-screen { filter: invert(1) hue-rotate(180deg); }
+html[data-theme="light"] img, html[data-theme="light"] video, html[data-theme="light"] canvas,
+html[data-theme="light"] picture, html[data-theme="light"] svg image,
+html[data-theme="light"] .hero-image, html[data-theme="light"] .abyss-hero-backdrop,
+html[data-theme="light"] .hbo-page-backdrop, html[data-theme="light"] .detail-art,
+html[data-theme="light"] .hp-avatar, html[data-theme="light"] .ux-preview-art,
+html[data-theme="light"] .ux-suggest-thumb, html[data-theme="light"] #player,
+html[data-theme="light"] .hbo-resume-badge, html[data-theme="light"] .hbo-seen, html[data-theme="light"] .hbo-quality,
+html[data-theme="light"] .noctra-seen-badge { filter: invert(1) hue-rotate(180deg); }
+@media (prefers-color-scheme: light) {
+  html[data-theme="auto"] { filter: invert(1) hue-rotate(180deg); background: #fff; }
+  html[data-theme="auto"] dialog:not(#player), html[data-theme="auto"] .ux-suggest, html[data-theme="auto"] .ux-preview,
+  html[data-theme="auto"] .ux-install, html[data-theme="auto"] .hp-screen { filter: invert(1) hue-rotate(180deg); }
+  html[data-theme="auto"] img, html[data-theme="auto"] video, html[data-theme="auto"] canvas,
+  html[data-theme="auto"] picture, html[data-theme="auto"] svg image,
+  html[data-theme="auto"] .hero-image, html[data-theme="auto"] .abyss-hero-backdrop,
+  html[data-theme="auto"] .hbo-page-backdrop, html[data-theme="auto"] .detail-art,
+  html[data-theme="auto"] .hp-avatar, html[data-theme="auto"] .ux-preview-art,
+  html[data-theme="auto"] .ux-suggest-thumb, html[data-theme="auto"] #player,
+  html[data-theme="auto"] .hbo-resume-badge, html[data-theme="auto"] .hbo-seen, html[data-theme="auto"] .hbo-quality,
+  html[data-theme="auto"] .noctra-seen-badge { filter: invert(1) hue-rotate(180deg); }
+}
+
+/* El texto de las insignias va como contenido CSS: es decorativo y su significado ya está en el aria-label de la ficha */
+.hbo-resume-badge::after, .hbo-seen::after, .hbo-quality::after { content: attr(data-text); }

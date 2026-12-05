@@ -1,6 +1,4 @@
-// ARCHIVO GENERADO — Worker completo en un solo archivo, para pegar en el editor web de Cloudflare.
-// Se regenera con: cd backend && npm run bundle
-// backend/src/lib/util.js
+// src/lib/util.js
 var enc = new TextEncoder();
 var dec = new TextDecoder();
 var now = () => Math.floor(Date.now() / 1e3);
@@ -106,7 +104,7 @@ async function input(req) {
   }
 }
 
-// backend/src/lib/auth.js
+// src/lib/auth.js
 var avatarColumnChecked = false;
 async function ensureUserAvatarColumn(db) {
   if (avatarColumnChecked) return;
@@ -158,7 +156,7 @@ function cors(req, env, headers = {}) {
     headers["Access-Control-Allow-Credentials"] = "true";
     headers["Vary"] = "Origin";
     headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,PATCH,DELETE,OPTIONS";
-    headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, Range";
+    headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, Range, X-Profile";
     headers["Access-Control-Expose-Headers"] = "Content-Length, Content-Range, Accept-Ranges, Content-Type, ETag";
     headers["Access-Control-Max-Age"] = "600";
   }
@@ -249,7 +247,7 @@ async function setup(db, req, env) {
   return json({ ok: true, message: "Administrador creado. Inicia sesi\xF3n." }, 201);
 }
 
-// backend/src/lib/stream.js
+// src/lib/stream.js
 async function hmac(env, s) {
   const k = await crypto.subtle.importKey(
     "raw",
@@ -382,7 +380,7 @@ async function playMedia(req, env, db, id, url) {
   });
 }
 
-// backend/src/lib/ops.js
+// src/lib/ops.js
 var BACKUP_PREFIX = "backups/";
 var BACKUP_KEEP = 30;
 var BACKUP_TABLES = [
@@ -391,7 +389,11 @@ var BACKUP_TABLES = [
   "metadata_match",
   "episode_metadata",
   "title_suggestions",
-  "watch_progress"
+  "watch_progress",
+  "profiles",
+  "profile_progress",
+  "profile_favorites",
+  "profile_watched"
 ];
 async function ensureAppState(db) {
   await db.prepare(
@@ -523,7 +525,7 @@ async function backupEndpoint(db, env) {
   }
 }
 
-// backend/src/lib/suggestions.js
+// src/lib/suggestions.js
 async function ensureSuggestionTable(db) {
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS title_suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL, media_type TEXT NOT NULL CHECK(media_type IN ('movie','tv')), year TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','added','declined')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
@@ -570,7 +572,180 @@ async function updateSuggestion(db, req, id) {
   return json({ ok: true });
 }
 
-// backend/src/lib/watch.js
+// src/lib/profiles.js
+var MAX_PROFILES = 5;
+var MAX_FAVORITES = 1e3;
+var AVATARS = ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11", "a12", "user"];
+var FILE_KEY = /^[A-Za-z0-9_-]{10,150}$/;
+var SERIES_KEY = /^tv:.{1,180}$/s;
+async function ensureProfileTables(db) {
+  await db.batch([
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, avatar TEXT NOT NULL DEFAULT 'a1', created_at INTEGER NOT NULL)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_profiles_user ON profiles(user_id,id)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS profile_progress (profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, media_id TEXT NOT NULL, position REAL NOT NULL DEFAULT 0, duration REAL NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY(profile_id,media_id))"
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS idx_profile_progress_updated ON profile_progress(profile_id,updated_at DESC)"
+    ),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS profile_favorites (profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, item_key TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(profile_id,item_key))"
+    ),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS profile_watched (profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, media_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(profile_id,media_id))"
+    )
+  ]);
+}
+var cleanName = (v) => typeof v === "string" ? v.normalize("NFC").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim() : "";
+var publicProfile = (p) => ({ id: Number(p.id), name: p.name, avatar: p.avatar });
+var sameName = (a, b) => a.toLocaleLowerCase("es") === b.toLocaleLowerCase("es");
+async function listProfiles(db, me) {
+  await ensureProfileTables(db);
+  const select = () => db.prepare("SELECT id,name,avatar FROM profiles WHERE user_id=? ORDER BY id").bind(me.id).all().then((r) => r.results || []);
+  let rows = await select();
+  if (!rows.length) {
+    const r = await db.prepare("INSERT INTO profiles(user_id,name,avatar,created_at) VALUES(?,?,'user',?)").bind(me.id, cleanName(me.username).slice(0, 24) || "Perfil", now()).run();
+    try {
+      await db.prepare(
+        "INSERT OR IGNORE INTO profile_progress(profile_id,media_id,position,duration,updated_at) SELECT ?,media_id,position,duration,updated_at FROM watch_progress WHERE user_id=?"
+      ).bind(r.meta.last_row_id, me.id).run();
+    } catch {
+    }
+    rows = await select();
+  }
+  return rows;
+}
+async function resolveProfile(db, request, me) {
+  const rows = await listProfiles(db, me);
+  const wanted = Number(request.headers.get("X-Profile"));
+  return rows.find((p) => Number(p.id) === wanted) || rows[0];
+}
+async function profilesIndex(db, me) {
+  const rows = await listProfiles(db, me);
+  return json({ profiles: rows.map(publicProfile), max: MAX_PROFILES, avatars: AVATARS });
+}
+async function createProfile(db, request, me) {
+  const rows = await listProfiles(db, me);
+  if (rows.length >= MAX_PROFILES)
+    return fail("Cada cuenta admite hasta " + MAX_PROFILES + " perfiles.", 400);
+  const v = await input(request);
+  const name = cleanName(v.name).slice(0, 24);
+  if (name.length < 1) return fail("Escribe un nombre para el perfil.", 400);
+  if (rows.some((p) => sameName(p.name, name))) return fail("Ya tienes un perfil con ese nombre.", 409);
+  const avatar = AVATARS.includes(v.avatar) && v.avatar !== "user" ? v.avatar : "a" + (1 + rows.length % 12);
+  const r = await db.prepare("INSERT INTO profiles(user_id,name,avatar,created_at) VALUES(?,?,?,?)").bind(me.id, name, avatar, now()).run();
+  return json({ profile: { id: r.meta.last_row_id, name, avatar } }, 201);
+}
+async function updateProfile(db, request, me, id) {
+  const rows = await listProfiles(db, me);
+  const p = rows.find((x) => Number(x.id) === id);
+  if (!p) return fail("Perfil inexistente.", 404);
+  const v = await input(request);
+  let name = p.name, avatar = p.avatar;
+  if (v.name !== void 0) {
+    name = cleanName(v.name).slice(0, 24);
+    if (name.length < 1) return fail("Escribe un nombre para el perfil.", 400);
+    if (rows.some((x) => Number(x.id) !== id && sameName(x.name, name)))
+      return fail("Ya tienes un perfil con ese nombre.", 409);
+  }
+  if (v.avatar !== void 0) {
+    if (!AVATARS.includes(v.avatar)) return fail("Avatar inv\xE1lido.", 400);
+    avatar = v.avatar;
+  }
+  await db.prepare("UPDATE profiles SET name=?,avatar=? WHERE id=? AND user_id=?").bind(name, avatar, id, me.id).run();
+  return json({ profile: { id, name, avatar } });
+}
+async function deleteProfile(db, me, id) {
+  const rows = await listProfiles(db, me);
+  if (rows.length < 2) return fail("La cuenta necesita al menos un perfil.", 400);
+  if (!rows.some((x) => Number(x.id) === id)) return fail("Perfil inexistente.", 404);
+  await db.batch([
+    db.prepare("DELETE FROM profile_progress WHERE profile_id=?").bind(id),
+    db.prepare("DELETE FROM profile_favorites WHERE profile_id=?").bind(id),
+    db.prepare("DELETE FROM profile_watched WHERE profile_id=?").bind(id),
+    db.prepare("DELETE FROM profiles WHERE id=? AND user_id=?").bind(id, me.id)
+  ]);
+  return json({ ok: true });
+}
+async function purgeUserProfiles(db, userId) {
+  await ensureProfileTables(db);
+  const ids = "SELECT id FROM profiles WHERE user_id=?";
+  await db.batch([
+    db.prepare("DELETE FROM profile_progress WHERE profile_id IN (" + ids + ")").bind(userId),
+    db.prepare("DELETE FROM profile_favorites WHERE profile_id IN (" + ids + ")").bind(userId),
+    db.prepare("DELETE FROM profile_watched WHERE profile_id IN (" + ids + ")").bind(userId),
+    db.prepare("DELETE FROM profiles WHERE user_id=?").bind(userId)
+  ]);
+}
+async function profileData(db, request, me) {
+  const p = await resolveProfile(db, request, me);
+  const [fav, watched] = await Promise.all([
+    db.prepare("SELECT item_key FROM profile_favorites WHERE profile_id=? ORDER BY created_at DESC").bind(p.id).all(),
+    db.prepare(
+      "SELECT c.file_id AS fileId FROM profile_watched w JOIN catalog c ON c.id=w.media_id WHERE w.profile_id=?"
+    ).bind(p.id).all()
+  ]);
+  return json({
+    profile: publicProfile(p),
+    favorites: (fav.results || []).map((x) => x.item_key),
+    watched: (watched.results || []).map((x) => x.fileId)
+  });
+}
+async function setFavorites(db, request, me) {
+  const p = await resolveProfile(db, request, me);
+  const v = await input(request);
+  const keys = [...new Set(Array.isArray(v.keys) ? v.keys : [])].slice(0, 300);
+  if (!keys.length || !keys.every((k) => typeof k === "string" && (FILE_KEY.test(k) || SERIES_KEY.test(k))))
+    return fail("Lista de favoritos inv\xE1lida.", 400);
+  if (v.value === false) {
+    await db.batch(
+      keys.map(
+        (k) => db.prepare("DELETE FROM profile_favorites WHERE profile_id=? AND item_key=?").bind(p.id, k)
+      )
+    );
+    return json({ ok: true });
+  }
+  const { n } = await db.prepare("SELECT COUNT(*) AS n FROM profile_favorites WHERE profile_id=?").bind(p.id).first();
+  if (Number(n) + keys.length > MAX_FAVORITES) return fail("Tu lista est\xE1 llena.", 400);
+  const t = now();
+  await db.batch(
+    keys.map(
+      (k) => db.prepare("INSERT OR IGNORE INTO profile_favorites(profile_id,item_key,created_at) VALUES(?,?,?)").bind(p.id, k, t)
+    )
+  );
+  return json({ ok: true });
+}
+async function setWatched(db, request, me) {
+  const p = await resolveProfile(db, request, me);
+  const v = await input(request);
+  const ids = [...new Set(Array.isArray(v.fileIds) ? v.fileIds : [])].slice(0, 300);
+  if (!ids.length || !ids.every((k) => typeof k === "string" && FILE_KEY.test(k)))
+    return fail("Lista de t\xEDtulos inv\xE1lida.", 400);
+  const media = ids.map((k) => "gdrive-" + k);
+  if (v.value === false) {
+    await db.batch(
+      media.map(
+        (m) => db.prepare("DELETE FROM profile_watched WHERE profile_id=? AND media_id=?").bind(p.id, m)
+      )
+    );
+    return json({ ok: true });
+  }
+  const t = now();
+  await db.batch([
+    ...media.map(
+      (m) => db.prepare("INSERT OR IGNORE INTO profile_watched(profile_id,media_id,created_at) VALUES(?,?,?)").bind(p.id, m, t)
+    ),
+    // Un título marcado como visto deja de aparecer en «Continuar viendo».
+    ...media.map(
+      (m) => db.prepare("DELETE FROM profile_progress WHERE profile_id=? AND media_id=?").bind(p.id, m)
+    )
+  ]);
+  return json({ ok: true });
+}
+
+// src/lib/watch.js
 async function ensureWatchTables(db) {
   await db.batch([
     db.prepare(
@@ -588,25 +763,35 @@ async function ensureWatchTables(db) {
 }
 var validMediaId = (s) => typeof s === "string" && /^gdrive-[A-Za-z0-9_-]{10,150}$/.test(s);
 async function watchProgress(db, req, me) {
+  const profile = await resolveProfile(db, req, me);
   if (req.method === "GET") {
     const rows = await db.prepare(
-      "SELECT c.file_id AS fileId,p.position,p.duration,p.updated_at AS updated FROM watch_progress p JOIN catalog c ON c.id=p.media_id WHERE p.user_id=? ORDER BY p.updated_at DESC LIMIT 100"
-    ).bind(me.id).all();
+      "SELECT c.file_id AS fileId,p.position,p.duration,p.updated_at AS updated FROM profile_progress p JOIN catalog c ON c.id=p.media_id WHERE p.profile_id=? ORDER BY p.updated_at DESC LIMIT 100"
+    ).bind(profile.id).all();
     return json({ progress: (rows.results || []).map((x) => ({ ...x, updated: Number(x.updated) * 1e3 })) });
   }
   const v = await input(req), mediaId = v.mediaId, position = Number(v.position), duration = Number(v.duration);
+  if (v.remove === true) {
+    if (!validMediaId(mediaId)) return fail("Progreso de reproducci\xF3n inv\xE1lido.", 400);
+    await db.prepare("DELETE FROM profile_progress WHERE profile_id=? AND media_id=?").bind(profile.id, mediaId).run();
+    return json({ ok: true, removed: true });
+  }
   if (!validMediaId(mediaId) || !Number.isFinite(position) || position < 0 || position > 172800 || !Number.isFinite(duration) || duration < 0 || duration > 172800)
     return fail("Progreso de reproducci\xF3n inv\xE1lido.", 400);
   const exists = await db.prepare("SELECT id FROM catalog WHERE id=?").bind(mediaId).first();
   if (!exists) return fail("Pel\xEDcula inexistente.", 404);
   if (v.completed === true || duration > 0 && position / duration >= 0.96) {
-    await db.prepare("DELETE FROM watch_progress WHERE user_id=? AND media_id=?").bind(me.id, mediaId).run();
+    await db.batch([
+      db.prepare("DELETE FROM profile_progress WHERE profile_id=? AND media_id=?").bind(profile.id, mediaId),
+      db.prepare("INSERT OR IGNORE INTO profile_watched(profile_id,media_id,created_at) VALUES(?,?,?)").bind(profile.id, mediaId, now())
+    ]);
     return json({ ok: true, completed: true });
   }
   if (position < 1) return json({ ok: true });
   await db.prepare(
-    "INSERT INTO watch_progress(user_id,media_id,position,duration,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id,media_id) DO UPDATE SET position=excluded.position,duration=excluded.duration,updated_at=excluded.updated_at"
-  ).bind(me.id, mediaId, Math.round(position), Math.round(duration), now()).run();
+    "INSERT INTO profile_progress(profile_id,media_id,position,duration,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,media_id) DO UPDATE SET position=excluded.position,duration=excluded.duration,updated_at=excluded.updated_at"
+  ).bind(profile.id, mediaId, Math.round(position), Math.round(duration), now()).run();
+  await db.prepare("DELETE FROM profile_watched WHERE profile_id=? AND media_id=?").bind(profile.id, mediaId).run();
   return json({ ok: true });
 }
 async function recordWatchEvent(db, req, me) {
@@ -653,7 +838,7 @@ async function adminActivity(db, req) {
   });
 }
 
-// backend/src/lib/users.js
+// src/lib/users.js
 async function users(db) {
   await ensureUserAvatarColumn(db);
   const r = await db.prepare("SELECT id,username,role,disabled,avatar_url AS avatarUrl,created_at FROM users ORDER BY id").all();
@@ -679,6 +864,7 @@ async function deleteUser(db, me, id) {
   if (Number(u.id) === Number(me.id)) return fail("No puedes eliminar tu propia cuenta.", 403);
   await ensureSuggestionTable(db);
   await ensureWatchTables(db);
+  await purgeUserProfiles(db, id);
   await db.batch([
     db.prepare("DELETE FROM sessions WHERE user_id=?").bind(id),
     db.prepare("DELETE FROM watch_progress WHERE user_id=?").bind(id),
@@ -723,7 +909,7 @@ async function updateUser(db, req, me, id) {
   return json({ ok: true });
 }
 
-// backend/src/titles.js
+// src/titles.js
 var ROMAN = { ii: "2", iii: "3", iv: "4", v: "5", vi: "6", vii: "7", viii: "8", ix: "9", x: "10" };
 var ARTICLES = /* @__PURE__ */ new Set([
   "the",
@@ -1024,7 +1210,7 @@ function topSuggestions(ranked, limit = 5) {
   }));
 }
 
-// backend/src/lib/metadata.js
+// src/lib/metadata.js
 var TMDB_IMAGE = "https://image.tmdb.org/t/p/w500";
 var TMDB_BACKDROP = "https://image.tmdb.org/t/p/original";
 var TMDB_STILL = "https://image.tmdb.org/t/p/w780";
@@ -1704,7 +1890,7 @@ async function metadataRetry(db, req) {
   return json({ ok: true });
 }
 
-// backend/src/lib/catalog.js
+// src/lib/catalog.js
 var itemId = (u) => {
   const m = /\/file\/d\/([A-Za-z0-9_-]{10,})/.exec(u);
   const o = /[?&]id=([A-Za-z0-9_-]{10,})/.exec(u);
@@ -1755,7 +1941,7 @@ async function metadataRows(db) {
 async function getCatalog(db) {
   const [r, metadata, episodes] = await Promise.all([
     db.prepare(
-      "SELECT id,title,genre,year,description,poster,file_id AS fileId,series_name AS seriesName,path,height,size FROM catalog ORDER BY updated_at DESC"
+      "SELECT id,title,genre,year,description,poster,file_id AS fileId,series_name AS seriesName,path,height,size,updated_at AS addedAt FROM catalog ORDER BY updated_at DESC"
     ).all(),
     metadataRows(db),
     episodeMetadataRows(db)
@@ -1784,7 +1970,7 @@ async function getCatalog(db) {
         ...m,
         drive: "https://drive.google.com/file/d/" + m.fileId + "/view",
         variants: [],
-        added: 0,
+        added: Number(m.addedAt) * 1e3 || 0,
         connected: true,
         cloud: true,
         ...extra,
@@ -1809,7 +1995,7 @@ async function saveCatalog(db, req) {
   if (distinct.length > 1e3) return fail("Se admite un m\xE1ximo de 1000 pel\xEDculas y episodios.", 400);
   if (!distinct.length && v.allowEmpty !== true) return fail("No se puede publicar un cat\xE1logo vac\xEDo.", 400);
   const previous = (await db.prepare(
-    "SELECT id,title,genre,year,description,poster,file_id AS fileId,series_name AS seriesName,path,height,size FROM catalog"
+    "SELECT id,title,genre,year,description,poster,file_id AS fileId,series_name AS seriesName,path,height,size,updated_at AS addedAt FROM catalog"
   ).all()).results || [];
   const existing = new Map(previous.map((m) => [m.id, m]));
   const matches = new Map(
@@ -1849,14 +2035,15 @@ async function saveCatalog(db, req) {
         m.path,
         m.height,
         m.size,
-        now()
+        // Conserva la fecha en que se añadió cada título para poder ordenar por «Últimas añadidas».
+        Number(existing.get(m.id)?.addedAt) || now()
       )
     );
   await db.batch(stmts);
   return json({ ok: true, count: merged.length });
 }
 
-// backend/src/index.js
+// src/index.js
 var BACKUP_CRON = "0 7 * * *";
 var index_default = {
   async fetch(request, env, ctx) {
@@ -1907,6 +2094,20 @@ var index_default = {
         } else if (path === "/api/watch/progress" && ["GET", "POST"].includes(request.method)) {
           await ensureWatchTables(env.DB);
           response = await watchProgress(env.DB, request, me);
+        } else if (path === "/api/profiles" && request.method === "GET") {
+          response = await profilesIndex(env.DB, me);
+        } else if (path === "/api/profiles" && request.method === "POST") {
+          response = await createProfile(env.DB, request, me);
+        } else if (/^\/api\/profiles\/\d+$/.test(path) && request.method === "PATCH") {
+          response = await updateProfile(env.DB, request, me, Number(path.split("/").pop()));
+        } else if (/^\/api\/profiles\/\d+$/.test(path) && request.method === "DELETE") {
+          response = await deleteProfile(env.DB, me, Number(path.split("/").pop()));
+        } else if (path === "/api/profile/data" && request.method === "GET") {
+          response = await profileData(env.DB, request, me);
+        } else if (path === "/api/profile/favorites" && request.method === "POST") {
+          response = await setFavorites(env.DB, request, me);
+        } else if (path === "/api/profile/watched" && request.method === "POST") {
+          response = await setWatched(env.DB, request, me);
         } else if (path === "/api/watch/event" && request.method === "POST") {
           await ensureWatchTables(env.DB);
           response = await recordWatchEvent(env.DB, request, me);

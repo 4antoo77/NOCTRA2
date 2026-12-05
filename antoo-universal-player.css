@@ -1123,3 +1123,87 @@ body.abyss-noctra dialog#player.aup-dialog-immersive #frame-container,
     animation-duration: 1.6s;
   }
 }
+
+/* Reproducción automática, saltar intro y ayuda de atajos */
+.aup-next-auto {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #d8d2e6;
+  cursor: pointer;
+}
+.aup-next-auto input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--aup-accent);
+}
+.aup-intro-btn {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: 96px;
+  z-index: 37;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: rgba(10, 8, 18, 0.78);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+.aup-intro-btn:hover,
+.aup-intro-btn:focus-visible {
+  background: #fff;
+  color: #0e0a18;
+}
+.aup-intro-btn[hidden],
+.aup-help[hidden] {
+  display: none !important;
+}
+.aup-help {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  z-index: 70;
+  width: min(420px, calc(100% - 32px));
+  height: fit-content;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: rgba(14, 11, 24, 0.96);
+  border: 1px solid var(--aup-border);
+  color: #fff;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+}
+.aup-help strong {
+  display: block;
+  font-size: 16px;
+  margin-bottom: 12px;
+}
+.aup-help dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+.aup-help dt {
+  font-weight: 700;
+  color: var(--aup-accent-strong);
+}
+.aup-help dd {
+  margin: 0;
+  color: #d8d2e6;
+}
+.aup-help button {
+  min-height: 40px;
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--aup-border);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
