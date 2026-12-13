@@ -21,7 +21,8 @@ const ORDER = [
   'profiles',
   'profile_progress',
   'profile_favorites',
-  'profile_watched'
+  'profile_watched',
+  'profile_photos'
 ];
 
 const literal = v => {

@@ -58,9 +58,10 @@
       node.textContent = preset[0];
       return node;
     }
-    const url = String(cloud?.user?.avatarUrl || '');
+    const own = String(profile?.photo || '');
+    const url = /^data:image\/(?:jpeg|png|webp);base64,/.test(own) ? own : String(cloud?.user?.avatarUrl || '');
     node.style.background = 'linear-gradient(145deg,#8b6cd6,#3b2a66)';
-    if (/^https:\/\//i.test(url)) {
+    if (/^https:\/\//i.test(url) || url === own) {
       const img = document.createElement('img');
       img.alt = '';
       img.referrerPolicy = 'no-referrer';
@@ -72,6 +73,26 @@
       node.append(img);
     } else node.textContent = String(profile?.name || '?').slice(0, 1).toUpperCase();
     return node;
+  }
+
+  // Reduce la foto elegida a un cuadrado de 256 px (JPEG) para que pese unos 20-40 KB y quepa en el servidor.
+  async function resizePhoto(file) {
+    if (!file || !/^image\//.test(file.type)) throw new Error('Elige un archivo de imagen.');
+    const bmp = await createImageBitmap(file).catch(() => null);
+    if (!bmp) throw new Error('No se pudo leer esa imagen. Prueba con un JPG o PNG.');
+    const side = Math.min(bmp.width, bmp.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256);
+    bmp.close?.();
+    for (const q of [0.88, 0.75, 0.6]) {
+      const data = canvas.toDataURL('image/jpeg', q);
+      if (data.length <= 150000) return data;
+    }
+    throw new Error('La imagen es demasiado pesada.');
   }
 
   function apply(profile) {
@@ -157,8 +178,10 @@
         picker.setAttribute('aria-label', 'Avatar');
         const options = Object.keys(AVATARS);
         if (profile?.avatar === 'user') options.unshift('user');
+        let photoData = profile?.photo || '',
+          photoChanged = false;
         const paintPicker = () =>
-          picker.querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.key === chosen)));
+          picker.querySelectorAll('button[data-key]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.key === chosen)));
         for (const key of options) {
           const b = mk('button', 'hp-pick');
           b.type = 'button';
@@ -172,7 +195,51 @@
           });
           picker.append(b);
         }
-        paintPicker();
+        // Foto propia: se elige un archivo del dispositivo y se sube al guardar.
+        const photoSlot = mk('span', 'hp-photo-slot');
+        const file = document.createElement('input');
+        file.type = 'file';
+        file.accept = 'image/*';
+        file.hidden = true;
+        const upload = mk('button', 'hp-pick hp-pick--upload', '📷');
+        upload.type = 'button';
+        upload.setAttribute('aria-label', 'Subir una foto');
+        upload.title = 'Subir una foto';
+        upload.addEventListener('click', () => file.click());
+        const paintPhoto = () => {
+          photoSlot.replaceChildren();
+          if (photoData) {
+            const b = mk('button', 'hp-pick');
+            b.type = 'button';
+            b.dataset.key = 'photo';
+            b.setAttribute('role', 'radio');
+            b.setAttribute('aria-label', 'Tu foto');
+            b.append(avatarNode({ avatar: 'photo', photo: photoData, name: input.value }, 'md'));
+            b.addEventListener('click', () => {
+              chosen = 'photo';
+              paintPicker();
+            });
+            photoSlot.append(b);
+          }
+          paintPicker();
+        };
+        file.addEventListener('change', async () => {
+          const f = file.files && file.files[0];
+          file.value = '';
+          if (!f) return;
+          message.textContent = '';
+          try {
+            photoData = await resizePhoto(f);
+            photoChanged = true;
+            chosen = 'photo';
+            paintPhoto();
+          } catch (err) {
+            message.textContent = err.message;
+          }
+        });
+        picker.prepend(photoSlot);
+        picker.append(upload, file);
+        paintPhoto();
         const row = mk('div', 'hp-row');
         const save = mk('button', 'primary', isNew ? 'Crear perfil' : 'Guardar');
         save.type = 'submit';
@@ -205,8 +272,15 @@
           save.disabled = true;
           try {
             const name = input.value.trim();
-            if (isNew) await cloud.request('/api/profiles', { method: 'POST', body: { name, avatar: chosen } });
-            else await cloud.request('/api/profiles/' + profile.id, { method: 'PATCH', body: { name, avatar: chosen } });
+            const emoji = chosen === 'photo' ? undefined : chosen;
+            let id = profile?.id;
+            if (isNew) id = (await cloud.request('/api/profiles', { method: 'POST', body: { name, avatar: emoji } })).profile.id;
+            else await cloud.request('/api/profiles/' + profile.id, { method: 'PATCH', body: { name, ...(emoji ? { avatar: emoji } : {}) } });
+            if (chosen === 'photo') {
+              if (photoChanged) await cloud.request('/api/profiles/' + id + '/photo', { method: 'PUT', body: { photo: photoData } });
+              else if (profile?.avatar !== 'photo')
+                await cloud.request('/api/profiles/' + id, { method: 'PATCH', body: { avatar: 'photo' } });
+            }
             dirty = true;
             await reload();
             if (current) current = profiles.find(p => Number(p.id) === Number(current.id)) || current;

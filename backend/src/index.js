@@ -37,6 +37,8 @@ import {
   createProfile,
   updateProfile,
   deleteProfile,
+  setProfilePhoto,
+  deleteProfilePhoto,
   profileData,
   setFavorites,
   setWatched
@@ -135,6 +137,10 @@ export default {
           response = await updateProfile(env.DB, request, me, Number(path.split('/').pop()));
         } else if (/^\/api\/profiles\/\d+$/.test(path) && request.method === 'DELETE') {
           response = await deleteProfile(env.DB, me, Number(path.split('/').pop()));
+        } else if (/^\/api\/profiles\/\d+\/photo$/.test(path) && request.method === 'PUT') {
+          response = await setProfilePhoto(env.DB, request, me, Number(path.split('/')[3]));
+        } else if (/^\/api\/profiles\/\d+\/photo$/.test(path) && request.method === 'DELETE') {
+          response = await deleteProfilePhoto(env.DB, me, Number(path.split('/')[3]));
         } else if (path === '/api/profile/data' && request.method === 'GET') {
           response = await profileData(env.DB, request, me);
         } else if (path === '/api/profile/favorites' && request.method === 'POST') {

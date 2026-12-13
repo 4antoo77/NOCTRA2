@@ -64,16 +64,46 @@ for (let e = 1; e <= 3; e++)
 
 // E2E_BIG=1: catálogo parecido al real (varias series con muchos episodios y géneros distintos) para reproducir fallos de datos.
 if (process.env.E2E_BIG) {
-  const series = [['bojack', 76, 'Animación', '2014'], ['the boys', 40, 'Ciencia ficción', '2019'], ['the last of us', 16, 'Drama', '2023']];
+  const series = [
+    ['bojack', 76, 'Animación', '2014'],
+    ['the boys', 40, 'Ciencia ficción', '2019'],
+    ['the last of us', 16, 'Drama', '2023']
+  ];
   let n = 100;
   for (const [name, count, genre, year] of series)
     for (let e = 1; e <= count; e++) {
       n++;
-      ins.run('gdrive-' + fid(n), `${name} S01E${String(e).padStart(2, '0')}`, genre, year, 'Serie', 'https://image.tmdb.org/t/p/w500/s' + n + '.jpg', fid(n), name, '', 1080, 1, n);
+      ins.run(
+        'gdrive-' + fid(n),
+        `${name} S01E${String(e).padStart(2, '0')}`,
+        genre,
+        year,
+        'Serie',
+        'https://image.tmdb.org/t/p/w500/s' + n + '.jpg',
+        fid(n),
+        name,
+        '',
+        1080,
+        1,
+        n
+      );
     }
   for (let m = 0; m < 200; m++) {
     n++;
-    ins.run('gdrive-' + fid(n), 'Peli extra ' + m, ['Acción', 'Animación', 'Terror', 'Comedia', 'Documental'][m % 5], String(2000 + (m % 25)), 'Sinopsis', 'https://image.tmdb.org/t/p/w500/x' + n + '.jpg', fid(n), '', '', 1080, 1, n);
+    ins.run(
+      'gdrive-' + fid(n),
+      'Peli extra ' + m,
+      ['Acción', 'Animación', 'Terror', 'Comedia', 'Documental'][m % 5],
+      String(2000 + (m % 25)),
+      'Sinopsis',
+      'https://image.tmdb.org/t/p/w500/x' + n + '.jpg',
+      fid(n),
+      '',
+      '',
+      1080,
+      1,
+      n
+    );
   }
 }
 
@@ -267,9 +297,13 @@ await step('administrador: recargar en Series mantiene las series', async () => 
   await page.waitForSelector('#real-grid .movie-card');
   for (let i = 0; i < 2; i++) {
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => window.noctraCloud?.movies?.length > 0 && document.getElementById('auth-loading')?.hidden, null, {
-      timeout: 20000
-    });
+    await page.waitForFunction(
+      () => window.noctraCloud?.movies?.length > 0 && document.getElementById('auth-loading')?.hidden,
+      null,
+      {
+        timeout: 20000
+      }
+    );
     await page.waitForTimeout(1500);
     const state = await page.evaluate(() => ({
       empty: !document.getElementById('empty')?.hidden,
@@ -362,24 +396,27 @@ const openChooser = async () => {
   await page.click('#antoo-profile-dialog button:has-text("Cambiar de perfil")');
   await page.waitForSelector('#noctra-profiles .hp-tile', { timeout: 15000 });
 };
-await step('la primera vez se muestra «¿Quién está viendo?» aunque la cuenta tenga un solo perfil', async () => {
-  await page.goto(SITE + '/antoopelis/', { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#login-username', { state: 'visible', timeout: 15000 });
-  await page.fill('#login-username', 'ana');
-  await page.fill('#login-password', 'clave-ana-123');
-  await page.click('#login-submit');
-  await page.waitForSelector('#noctra-profiles .hp-tile', { timeout: 15000 });
-  assert.equal(await page.locator('#noctra-profiles .hp-tile').count(), 2); // ana y «Añadir perfil»
-  assert.equal(await page.locator('#noctra-profiles .hp-manage').count(), 1);
-  await page.click('#noctra-profiles .hp-tile:has-text("ana")');
-  await loggedIn();
-  const p = await page.evaluate(() => window.noctraCloud.profile);
-  assert.equal(p.name, 'ana');
-  // Recargar en la misma sesión no vuelve a preguntar.
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await loggedIn();
-  assert.equal(await page.locator('#noctra-profiles').count(), 0);
-});
+await step(
+  'la primera vez se muestra «¿Quién está viendo?» aunque la cuenta tenga un solo perfil',
+  async () => {
+    await page.goto(SITE + '/antoopelis/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#login-username', { state: 'visible', timeout: 15000 });
+    await page.fill('#login-username', 'ana');
+    await page.fill('#login-password', 'clave-ana-123');
+    await page.click('#login-submit');
+    await page.waitForSelector('#noctra-profiles .hp-tile', { timeout: 15000 });
+    assert.equal(await page.locator('#noctra-profiles .hp-tile').count(), 2); // ana y «Añadir perfil»
+    assert.equal(await page.locator('#noctra-profiles .hp-manage').count(), 1);
+    await page.click('#noctra-profiles .hp-tile:has-text("ana")');
+    await loggedIn();
+    const p = await page.evaluate(() => window.noctraCloud.profile);
+    assert.equal(p.name, 'ana');
+    // Recargar en la misma sesión no vuelve a preguntar.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await loggedIn();
+    assert.equal(await page.locator('#noctra-profiles').count(), 0);
+  }
+);
 await step('crear un perfil nuevo y elegirlo en «¿Quién está viendo?»', async () => {
   await page.evaluate(() =>
     window.noctraCloud.request('/api/profiles', { method: 'POST', body: { name: 'Peque', avatar: 'a3' } })
@@ -512,7 +549,11 @@ await step('el orden y el género elegidos se recuerdan al recargar', async () =
 await step('sin opción de tema; tamaño de letra y portadas con su color desde el perfil', async () => {
   await page.click('.antoo-profile-trigger');
   await page.waitForSelector('#antoo-profile-dialog[open] .ux-appearance');
-  assert.equal(await page.locator('.ux-appearance button[data-value="light"]').count(), 0, 'ya no se puede cambiar de tema');
+  assert.equal(
+    await page.locator('.ux-appearance button[data-value="light"]').count(),
+    0,
+    'ya no se puede cambiar de tema'
+  );
   await page.click('.ux-appearance button[data-value="lg"]');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.font), 'lg');
   await shot('12-font');
@@ -595,7 +636,11 @@ await step('sin opción de tema; tamaño de letra y portadas con su color desde 
   await page.waitForSelector('.hbo-page-backdrop');
   await page.waitForTimeout(400);
   await shot('12e-detail');
-  assert.equal(await page.locator('.hbo-chip', { hasText: /^(4K|HD)/ }).count(), 0, 'la calidad ya no se muestra');
+  assert.equal(
+    await page.locator('.hbo-chip', { hasText: /^(4K|HD)/ }).count(),
+    0,
+    'la calidad ya no se muestra'
+  );
   const detailBox = await page.locator('.hbo-page-backdrop').first().boundingBox();
   const detail = await colorAt(detailBox.x + detailBox.width * 0.85, detailBox.y + detailBox.height * 0.35);
   assert.ok(purple(detail), 'portada del detalle con color cambiado : ' + detail);
@@ -618,12 +663,19 @@ await step('al recargar en Series se siguen viendo las series (sin «No hay tít
   // Cambiar el orden dentro de Series no debe vaciar la lista.
   await page.selectOption('#sort', 'az');
   await page.waitForTimeout(300);
-  assert.ok((await page.locator('#real-grid .movie-card').count()) > 0, 'al cambiar el orden en Series la lista quedó vacía');
+  assert.ok(
+    (await page.locator('#real-grid .movie-card').count()) > 0,
+    'al cambiar el orden en Series la lista quedó vacía'
+  );
   for (let i = 0; i < 3; i++) {
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => window.noctraCloud?.movies?.length > 0 && document.getElementById('auth-loading')?.hidden, null, {
-      timeout: 20000
-    });
+    await page.waitForFunction(
+      () => window.noctraCloud?.movies?.length > 0 && document.getElementById('auth-loading')?.hidden,
+      null,
+      {
+        timeout: 20000
+      }
+    );
     await page.waitForTimeout(1500);
     const state = await page.evaluate(() => ({
       empty: !document.getElementById('empty')?.hidden,
@@ -634,10 +686,16 @@ await step('al recargar en Series se siguen viendo las series (sin «No hay tít
     assert.ok(state.cards > 0, 'recarga ' + (i + 1) + ': sin series en ' + state.path);
   }
   // Así llega la recarga en producción: la página 404 redirige a /antoopelis/?__route=/antoopelis/series.
-  await page.goto(SITE + '/antoopelis/?__route=' + encodeURIComponent('/antoopelis/series'), { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.noctraCloud?.movies?.length > 0 && document.getElementById('auth-loading')?.hidden, null, {
-    timeout: 20000
+  await page.goto(SITE + '/antoopelis/?__route=' + encodeURIComponent('/antoopelis/series'), {
+    waitUntil: 'domcontentloaded'
   });
+  await page.waitForFunction(
+    () => window.noctraCloud?.movies?.length > 0 && document.getElementById('auth-loading')?.hidden,
+    null,
+    {
+      timeout: 20000
+    }
+  );
   await page.waitForTimeout(1500);
   {
     const state = await page.evaluate(() => ({
@@ -651,9 +709,13 @@ await step('al recargar en Series se siguen viendo las series (sin «No hay tít
   }
   // Al volver a Películas se recupera el género de Películas.
   await page.evaluate(() => document.querySelector('.media-tabs [data-kind="movies"]')?.click());
-  await page.waitForFunction(() => document.querySelector('#filters [data-genre="Acción"]')?.classList.contains('selected'), null, {
-    timeout: 5000
-  });
+  await page.waitForFunction(
+    () => document.querySelector('#filters [data-genre="Acción"]')?.classList.contains('selected'),
+    null,
+    {
+      timeout: 5000
+    }
+  );
   await page.evaluate(() => document.querySelector('#filters [data-genre="Todas"]')?.click());
 });
 await step('los episodios se pueden marcar como vistos', async () => {
@@ -701,6 +763,33 @@ await step('administrar perfiles: renombrar y eliminar', async () => {
   await page.click('#noctra-profiles .hp-tile:has-text("Pequeño")');
   await page.click('.hp-delete');
   await page.waitForFunction(() => !/Pequeño/.test(document.getElementById('noctra-profiles').textContent));
+  await page.click('#noctra-profiles .hp-manage');
+  await page.click('#noctra-profiles .hp-tile:has-text("ana")');
+  await page.waitForFunction(
+    () => window.noctraCloud?.profile?.name === 'ana' && document.querySelector('.noctra-userbar')
+  );
+});
+
+await step('un perfil puede usar una foto subida desde el dispositivo', async () => {
+  await openChooser();
+  await page.click('#noctra-profiles .hp-manage');
+  await page.click('#noctra-profiles .hp-tile:has-text("ana")');
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEUlEQVR4nGM4YTABjhiI4wAAgNIYgQVURy8AAAAASUVORK5CYII=',
+    'base64'
+  );
+  await page.setInputFiles('.hp-form input[type=file]', {
+    name: 'yo.png',
+    mimeType: 'image/png',
+    buffer: png
+  });
+  await page.waitForSelector('.hp-pick[data-key=photo] img');
+  await page.click('.hp-form button[type=submit]');
+  await page.waitForSelector('#noctra-profiles .hp-tile:has-text("ana") img');
+  const saved = await page.evaluate(() => window.noctraCloud.request('/api/profiles'));
+  const ana = saved.profiles.find(p => p.name === 'ana');
+  assert.equal(ana.avatar, 'photo');
+  assert.match(ana.photo, /^data:image\/jpeg;base64,/);
   await page.click('#noctra-profiles .hp-manage');
   await page.click('#noctra-profiles .hp-tile:has-text("ana")');
   await page.waitForFunction(
@@ -851,9 +940,13 @@ await cstep('con sesión por cookie, recargar en Series mantiene las series', as
   await cpage.waitForSelector('#real-grid .movie-card');
   for (let i = 0; i < 2; i++) {
     await cpage.reload({ waitUntil: 'domcontentloaded' });
-    await cpage.waitForFunction(() => window.noctraCloud?.movies?.length > 0 && document.getElementById('auth-loading')?.hidden, null, {
-      timeout: 20000
-    });
+    await cpage.waitForFunction(
+      () => window.noctraCloud?.movies?.length > 0 && document.getElementById('auth-loading')?.hidden,
+      null,
+      {
+        timeout: 20000
+      }
+    );
     await cpage.waitForTimeout(1500);
     const state = await cpage.evaluate(() => ({
       empty: !document.getElementById('empty')?.hidden,
@@ -862,7 +955,11 @@ await cstep('con sesión por cookie, recargar en Series mantiene las series', as
       path: location.pathname,
       cat: window.noctraMediaCategory
     }));
-    assert.equal(state.empty, false, 'cookie recarga ' + (i + 1) + ': «' + state.msg + '» ' + JSON.stringify(state));
+    assert.equal(
+      state.empty,
+      false,
+      'cookie recarga ' + (i + 1) + ': «' + state.msg + '» ' + JSON.stringify(state)
+    );
     assert.ok(state.cards > 0);
   }
 });

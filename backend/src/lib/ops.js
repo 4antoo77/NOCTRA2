@@ -15,7 +15,8 @@ const BACKUP_TABLES = [
   'profiles',
   'profile_progress',
   'profile_favorites',
-  'profile_watched'
+  'profile_watched',
+  'profile_photos'
 ];
 
 export async function ensureAppState(db) {
