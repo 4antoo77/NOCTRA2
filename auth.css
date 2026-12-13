@@ -283,3 +283,6 @@ html.hp-open,html.hp-open body{overflow:hidden}
 .hp-delete{margin-left:auto;color:#ffb1bf!important;border-color:#ffb1bf66!important}
 .hp-close{position:absolute;right:16px;top:12px;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;font-size:26px;cursor:pointer}
 @media (prefers-reduced-motion:reduce){.hp-tile .hp-avatar{transition:none}}
+.hp-photo-slot{display:contents}
+.hp-pick--upload{display:inline-grid;place-items:center;width:58px;height:58px;font-size:24px;color:#fff;background:rgba(255,255,255,.08);border:2px dashed rgba(255,255,255,.4)}
+.hp-pick--upload:hover,.hp-pick--upload:focus-visible{border-color:#fff}

@@ -575,7 +575,24 @@ async function updateSuggestion(db, req, id) {
 // src/lib/profiles.js
 var MAX_PROFILES = 5;
 var MAX_FAVORITES = 1e3;
-var AVATARS = ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11", "a12", "user"];
+var AVATARS = [
+  "a1",
+  "a2",
+  "a3",
+  "a4",
+  "a5",
+  "a6",
+  "a7",
+  "a8",
+  "a9",
+  "a10",
+  "a11",
+  "a12",
+  "user",
+  "photo"
+];
+var MAX_PHOTO_CHARS = 16e4;
+var PHOTO_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 var FILE_KEY = /^[A-Za-z0-9_-]{10,150}$/;
 var SERIES_KEY = /^tv:.{1,180}$/s;
 async function ensureProfileTables(db) {
@@ -594,16 +611,25 @@ async function ensureProfileTables(db) {
       "CREATE TABLE IF NOT EXISTS profile_favorites (profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, item_key TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(profile_id,item_key))"
     ),
     db.prepare(
+      "CREATE TABLE IF NOT EXISTS profile_photos (profile_id INTEGER PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE, photo TEXT NOT NULL, updated_at INTEGER NOT NULL)"
+    ),
+    db.prepare(
       "CREATE TABLE IF NOT EXISTS profile_watched (profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, media_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(profile_id,media_id))"
     )
   ]);
 }
 var cleanName = (v) => typeof v === "string" ? v.normalize("NFC").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim() : "";
-var publicProfile = (p) => ({ id: Number(p.id), name: p.name, avatar: p.avatar });
+var publicProfile = (p) => {
+  const out = { id: Number(p.id), name: p.name, avatar: p.avatar };
+  if (p.photo) out.photo = p.photo;
+  return out;
+};
 var sameName = (a, b) => a.toLocaleLowerCase("es") === b.toLocaleLowerCase("es");
 async function listProfiles(db, me) {
   await ensureProfileTables(db);
-  const select = () => db.prepare("SELECT id,name,avatar FROM profiles WHERE user_id=? ORDER BY id").bind(me.id).all().then((r) => r.results || []);
+  const select = () => db.prepare(
+    "SELECT p.id,p.name,p.avatar,f.photo AS photo FROM profiles p LEFT JOIN profile_photos f ON f.profile_id=p.id WHERE p.user_id=? ORDER BY p.id"
+  ).bind(me.id).all().then((r) => r.results || []);
   let rows = await select();
   if (!rows.length) {
     const r = await db.prepare("INSERT INTO profiles(user_id,name,avatar,created_at) VALUES(?,?,'user',?)").bind(me.id, cleanName(me.username).slice(0, 24) || "Perfil", now()).run();
@@ -634,7 +660,7 @@ async function createProfile(db, request, me) {
   const name = cleanName(v.name).slice(0, 24);
   if (name.length < 1) return fail("Escribe un nombre para el perfil.", 400);
   if (rows.some((p) => sameName(p.name, name))) return fail("Ya tienes un perfil con ese nombre.", 409);
-  const avatar = AVATARS.includes(v.avatar) && v.avatar !== "user" ? v.avatar : "a" + (1 + rows.length % 12);
+  const avatar = AVATARS.includes(v.avatar) && v.avatar !== "user" && v.avatar !== "photo" ? v.avatar : "a" + (1 + rows.length % 12);
   const r = await db.prepare("INSERT INTO profiles(user_id,name,avatar,created_at) VALUES(?,?,?,?)").bind(me.id, name, avatar, now()).run();
   return json({ profile: { id: r.meta.last_row_id, name, avatar } }, 201);
 }
@@ -652,10 +678,37 @@ async function updateProfile(db, request, me, id) {
   }
   if (v.avatar !== void 0) {
     if (!AVATARS.includes(v.avatar)) return fail("Avatar inv\xE1lido.", 400);
+    if (v.avatar === "photo" && !p.photo) return fail("Sube primero una foto para este perfil.", 400);
     avatar = v.avatar;
   }
   await db.prepare("UPDATE profiles SET name=?,avatar=? WHERE id=? AND user_id=?").bind(name, avatar, id, me.id).run();
-  return json({ profile: { id, name, avatar } });
+  return json({ profile: publicProfile({ id, name, avatar, photo: p.photo }) });
+}
+async function setProfilePhoto(db, request, me, id) {
+  const rows = await listProfiles(db, me);
+  if (!rows.some((x) => Number(x.id) === id)) return fail("Perfil inexistente.", 404);
+  const v = await input(request);
+  const photo = typeof v.photo === "string" ? v.photo.trim() : "";
+  if (!photo || photo.length > MAX_PHOTO_CHARS || !PHOTO_RE.test(photo))
+    return fail("La foto debe ser una imagen JPG, PNG o WebP de hasta 120 KB.", 400);
+  await db.batch([
+    db.prepare(
+      "INSERT INTO profile_photos(profile_id,photo,updated_at) VALUES(?,?,?) ON CONFLICT(profile_id) DO UPDATE SET photo=excluded.photo,updated_at=excluded.updated_at"
+    ).bind(id, photo, now()),
+    db.prepare("UPDATE profiles SET avatar='photo' WHERE id=? AND user_id=?").bind(id, me.id)
+  ]);
+  return json({ profile: publicProfile({ ...rows.find((x) => Number(x.id) === id), avatar: "photo", photo }) });
+}
+async function deleteProfilePhoto(db, me, id) {
+  const rows = await listProfiles(db, me);
+  const p = rows.find((x) => Number(x.id) === id);
+  if (!p) return fail("Perfil inexistente.", 404);
+  const avatar = p.avatar === "photo" ? "a" + (1 + id % 12) : p.avatar;
+  await db.batch([
+    db.prepare("DELETE FROM profile_photos WHERE profile_id=?").bind(id),
+    db.prepare("UPDATE profiles SET avatar=? WHERE id=? AND user_id=?").bind(avatar, id, me.id)
+  ]);
+  return json({ profile: publicProfile({ ...p, avatar, photo: "" }) });
 }
 async function deleteProfile(db, me, id) {
   const rows = await listProfiles(db, me);
@@ -665,6 +718,7 @@ async function deleteProfile(db, me, id) {
     db.prepare("DELETE FROM profile_progress WHERE profile_id=?").bind(id),
     db.prepare("DELETE FROM profile_favorites WHERE profile_id=?").bind(id),
     db.prepare("DELETE FROM profile_watched WHERE profile_id=?").bind(id),
+    db.prepare("DELETE FROM profile_photos WHERE profile_id=?").bind(id),
     db.prepare("DELETE FROM profiles WHERE id=? AND user_id=?").bind(id, me.id)
   ]);
   return json({ ok: true });
@@ -676,6 +730,7 @@ async function purgeUserProfiles(db, userId) {
     db.prepare("DELETE FROM profile_progress WHERE profile_id IN (" + ids + ")").bind(userId),
     db.prepare("DELETE FROM profile_favorites WHERE profile_id IN (" + ids + ")").bind(userId),
     db.prepare("DELETE FROM profile_watched WHERE profile_id IN (" + ids + ")").bind(userId),
+    db.prepare("DELETE FROM profile_photos WHERE profile_id IN (" + ids + ")").bind(userId),
     db.prepare("DELETE FROM profiles WHERE user_id=?").bind(userId)
   ]);
 }
@@ -2102,6 +2157,10 @@ var index_default = {
           response = await updateProfile(env.DB, request, me, Number(path.split("/").pop()));
         } else if (/^\/api\/profiles\/\d+$/.test(path) && request.method === "DELETE") {
           response = await deleteProfile(env.DB, me, Number(path.split("/").pop()));
+        } else if (/^\/api\/profiles\/\d+\/photo$/.test(path) && request.method === "PUT") {
+          response = await setProfilePhoto(env.DB, request, me, Number(path.split("/")[3]));
+        } else if (/^\/api\/profiles\/\d+\/photo$/.test(path) && request.method === "DELETE") {
+          response = await deleteProfilePhoto(env.DB, me, Number(path.split("/")[3]));
         } else if (path === "/api/profile/data" && request.method === "GET") {
           response = await profileData(env.DB, request, me);
         } else if (path === "/api/profile/favorites" && request.method === "POST") {
