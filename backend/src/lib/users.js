@@ -4,6 +4,23 @@ import { ensureSuggestionTable } from './suggestions.js';
 import { ensureWatchTables } from './watch.js';
 import { purgeUserProfiles } from './profiles.js';
 
+// Comprueba que la URL apunte de verdad a un archivo de imagen (no a una página de Instagram, Facebook, etc.).
+async function isImageUrl(url) {
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      headers: { Range: 'bytes=0-0', Accept: 'image/*' },
+      signal: AbortSignal.timeout(6000)
+    });
+    const type = String(res.headers.get('content-type') || '').toLowerCase();
+    res.body?.cancel?.().catch(() => {});
+    return res.ok && /^image\/(jpeg|png|webp|gif|avif)/.test(type);
+  } catch {
+    return false;
+  }
+}
+
 export async function users(db) {
   await ensureUserAvatarColumn(db);
   const r = await db
@@ -70,6 +87,11 @@ export async function updateUser(db, req, me, id) {
       }
       if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password)
         return fail('La imagen debe ser una URL HTTPS válida.', 400);
+      if (!(await isImageUrl(avatarUrl)))
+        return fail(
+          'Ese enlace no es una imagen (los perfiles de Instagram o Facebook son páginas web). Usa el botón 📷 al editar el perfil para subir la foto.',
+          400
+        );
     }
     await db.prepare('UPDATE users SET avatar_url=? WHERE id=?').bind(avatarUrl, id).run();
   }

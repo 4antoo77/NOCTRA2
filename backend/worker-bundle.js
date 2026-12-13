@@ -393,7 +393,8 @@ var BACKUP_TABLES = [
   "profiles",
   "profile_progress",
   "profile_favorites",
-  "profile_watched"
+  "profile_watched",
+  "profile_photos"
 ];
 async function ensureAppState(db) {
   await db.prepare(
@@ -894,6 +895,22 @@ async function adminActivity(db, req) {
 }
 
 // src/lib/users.js
+async function isImageUrl(url) {
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      redirect: "follow",
+      headers: { Range: "bytes=0-0", Accept: "image/*" },
+      signal: AbortSignal.timeout(6e3)
+    });
+    const type = String(res.headers.get("content-type") || "").toLowerCase();
+    res.body?.cancel?.().catch(() => {
+    });
+    return res.ok && /^image\/(jpeg|png|webp|gif|avif)/.test(type);
+  } catch {
+    return false;
+  }
+}
 async function users(db) {
   await ensureUserAvatarColumn(db);
   const r = await db.prepare("SELECT id,username,role,disabled,avatar_url AS avatarUrl,created_at FROM users ORDER BY id").all();
@@ -952,6 +969,11 @@ async function updateUser(db, req, me, id) {
       }
       if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password)
         return fail("La imagen debe ser una URL HTTPS v\xE1lida.", 400);
+      if (!await isImageUrl(avatarUrl))
+        return fail(
+          "Ese enlace no es una imagen (los perfiles de Instagram o Facebook son p\xE1ginas web). Usa el bot\xF3n \u{1F4F7} al editar el perfil para subir la foto.",
+          400
+        );
     }
     await db.prepare("UPDATE users SET avatar_url=? WHERE id=?").bind(avatarUrl, id).run();
   }

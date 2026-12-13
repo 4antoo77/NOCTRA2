@@ -196,7 +196,7 @@ test('el administrador puede borrar un usuario con perfiles y no quedan filas hu
   const ta = await login('admin');
   const id = DB.sqlite.prepare("SELECT id FROM users WHERE username='ana'").get().id;
   assert.equal((await raw('DELETE', '/api/admin/users/' + id, { token: ta })).status, 200);
-  for (const t of ['profiles', 'profile_progress', 'profile_favorites', 'profile_watched'])
+  for (const t of ['profiles', 'profile_progress', 'profile_favorites', 'profile_watched', 'profile_photos'])
     assert.equal(DB.sqlite.prepare('SELECT COUNT(*) n FROM ' + t).get().n, 0, t);
 });
 
@@ -244,4 +244,37 @@ test('nadie puede cambiar la foto de un perfil ajeno', async () => {
     body: { photo: 'data:image/png;base64,iVBORw0KGgo=' }
   });
   assert.equal(r.status, 404);
+});
+
+test('la foto de cuenta por URL solo se acepta si el enlace es una imagen', async () => {
+  const { DB, addUser, raw, login } = await setup();
+  await addUser('root', 'admin');
+  await addUser('ana');
+  const t = await login('root');
+  const uid = DB.sqlite.prepare("SELECT id FROM users WHERE username='ana'").get().id;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async url =>
+    new Response('x', {
+      status: 200,
+      headers: {
+        'content-type': String(url).includes('foto.jpg') ? 'image/jpeg' : 'text/html; charset=utf-8'
+      }
+    });
+  try {
+    const page = await raw('PATCH', '/api/admin/users/' + uid, {
+      token: t,
+      body: { avatarUrl: 'https://www.instagram.com/ana/' }
+    });
+    assert.equal(page.status, 400);
+    assert.match((await page.json()).error || '', /no es una imagen/);
+    const img = await raw('PATCH', '/api/admin/users/' + uid, {
+      token: t,
+      body: { avatarUrl: 'https://cdn.ejemplo.com/foto.jpg' }
+    });
+    assert.equal(img.status, 200);
+    const clear = await raw('PATCH', '/api/admin/users/' + uid, { token: t, body: { avatarUrl: '' } });
+    assert.equal(clear.status, 200);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
