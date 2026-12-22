@@ -11,25 +11,25 @@
   "lang": "es",
   "icons": [
     {
-      "src": "/assets/antoo-icon-192.png",
+      "src": "/assets/antoo-crown-lime-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/antoo-icon-512.png",
+      "src": "/assets/antoo-crown-lime-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/antoo-icon-maskable-512.png",
+      "src": "/assets/antoo-crown-lime-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/assets/antoo-mark.svg",
+      "src": "/assets/antoo-crown-lime-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

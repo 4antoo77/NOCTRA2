@@ -225,7 +225,7 @@ const axeStep = (name, extra) =>
     );
   });
 
-console.log('E2E ANTOO PELIS');
+console.log('E2E ANTOO');
 await step('la página de login carga', async () => {
   await page.goto(SITE + '/antoopelis/', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#login-username', { state: 'visible', timeout: 15000 });

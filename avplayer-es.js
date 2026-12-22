@@ -1,4 +1,4 @@
-/* ANTOO PELIS | Traducción española para la interfaz de libmedia AVPlayerUI.
+/* ANTOO | Traducción española para la interfaz de libmedia AVPlayerUI.
  * La API del motor MKV no se modifica: solo se actualiza la interfaz Yox.
  */
 (()=>{
@@ -54,7 +54,7 @@
      player.ui.set('menu',[{name:ES.MENU_STATS,action:0}]);
      return true;
    }catch(error){
-     console.warn('ANTOO PELIS: No se pudo traducir AVPlayerUI.',error);
+     console.warn('ANTOO: No se pudo traducir AVPlayerUI.',error);
      return false;
    }
  }

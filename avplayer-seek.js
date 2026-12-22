@@ -1,4 +1,4 @@
-/* ANTOO PELIS · Saltos de 10 s en AVPlayer sin botones extra.
+/* ANTOO · Saltos de 10 s en AVPlayer sin botones extra.
    Móvil: doble toque a izquierda/derecha del vídeo.
    PC: flechas izquierda/derecha o doble clic en el vídeo. */
 (()=>{
@@ -42,7 +42,7 @@
          const destination=Math.max(0,Math.min(max,Math.round(current)+delta));
          if(Math.abs(destination-current)<1)continue;
          try{await player.seek(BigInt(destination));}
-         catch(error){console.warn('ANTOO PELIS: no se pudo avanzar o retroceder 10 s.',error);}
+         catch(error){console.warn('ANTOO: no se pudo avanzar o retroceder 10 s.',error);}
        }
      }finally{busy=false;}
    }

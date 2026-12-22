@@ -1,6 +1,6 @@
-# ANTOO · ANTOO PELIS
+# ANTOO
 
-Sitio web de **ANTOO** (`https://antooserver.win/`) y su plataforma privada de películas y series **ANTOO PELIS** (`/antoopelis/`).
+Sitio web de **ANTOO** (`https://antooserver.win/`) y su plataforma privada de películas y series **ANTOO** (`/antoopelis/`).
 
 - **Frontend**: archivos estáticos (HTML, CSS y JavaScript sin framework) publicados con GitHub Pages detrás de Cloudflare.
 - **Backend**: un Cloudflare Worker (`backend/`) con base de datos D1. Gestiona usuarios, sesiones, catálogo compartido, metadatos de TMDB, progreso de reproducción y el proxy de video desde Google Drive.
@@ -13,7 +13,7 @@ Sitio web de **ANTOO** (`https://antooserver.win/`) y su plataforma privada de p
 | Ruta | Qué es |
 | --- | --- |
 | `index.html`, `assets/` | Página principal de ANTOO (+ fuentes locales, íconos, `sw-register.js`) |
-| `antoopelis/index.html` | Aplicación ANTOO PELIS (se activa tras iniciar sesión; `auth.js` carga el resto) |
+| `antoopelis/index.html` | Aplicación ANTOO (se activa tras iniciar sesión; `auth.js` carga el resto) |
 | `auth.js`, `app.js`, `drive.js`, `hbo-ui.js`, `watch-state.js`… | Lógica de la aplicación |
 | `profiles.js`, `ux.js` | Perfiles («¿Quién está viendo?») y mejoras de interfaz (búsqueda, vista previa, apariencia…) |
 | `antoo-universal-player.*`, `antoo-player-core.js`, `avplayer-*` | Reproductor y motores |

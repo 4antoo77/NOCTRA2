@@ -1,8 +1,8 @@
 {
   "id": "/antoopelis/",
-  "name": "ANTOO PELIS",
-  "short_name": "ANTOO PELIS",
-  "description": "Películas y series en ANTOO PELIS",
+  "name": "ANTOO",
+  "short_name": "ANTOO",
+  "description": "Películas y series en ANTOO",
   "start_url": "/antoopelis/",
   "scope": "/antoopelis/",
   "display": "standalone",
@@ -11,19 +11,19 @@
   "lang": "es",
   "icons": [
     {
-      "src": "/assets/antoo-pelis-icon-192.png",
+      "src": "/assets/antoo-crown-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/antoo-pelis-icon-512.png",
+      "src": "/assets/antoo-crown-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/antoo-pelis-icon-512.png",
+      "src": "/assets/antoo-crown-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

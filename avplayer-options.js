@@ -1,4 +1,4 @@
-/* ANTOO PELIS - Configuracion funcional para libmedia AVPlayerUI.
+/* ANTOO - Configuracion funcional para libmedia AVPlayerUI.
    Trabaja con las pistas reales del MKV sin generar calidades inexistentes. */
 (()=>{
  'use strict';

@@ -1,4 +1,4 @@
-/* ANTOO PELIS · Orientación física para pantalla completa.
+/* ANTOO · Orientación física para pantalla completa.
  * Usa gravedad del acelerómetro aunque iOS tenga el bloqueo de giro.
  * El permiso, cuando hace falta, se solicita desde el toque del usuario.
  * No registra ni envía datos de sensores fuera del dispositivo. */

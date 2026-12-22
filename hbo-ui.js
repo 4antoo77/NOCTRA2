@@ -1,4 +1,4 @@
-/* ANTOO PELIS · capa visual "streaming premium".
+/* ANTOO · capa visual "streaming premium".
  * Construye filas horizontales por género, el hero con paginador, botones de
  * Mi lista y las interacciones táctiles/de ratón. No sustituye la lógica
  * existente: reutiliza noctraCloud, openDetail y noctraOpenEpisodes.
@@ -664,7 +664,7 @@
     if (!dlg) return false;
     dlg.classList.add('hbo-fullpage');
     new MutationObserver(() => {
-      if (dlg.querySelector(':scope > .noctra-series-dialog-head')) { try { transformEpisodes(dlg); } catch (e) { console.warn('ANTOO PELIS episodios:', e); } }
+      if (dlg.querySelector(':scope > .noctra-series-dialog-head')) { try { transformEpisodes(dlg); } catch (e) { console.warn('ANTOO episodios:', e); } }
     }).observe(dlg, { childList: true });
     return true;
   }

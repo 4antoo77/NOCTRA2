@@ -62,7 +62,7 @@ function syncYearOptions(){
 function render(){
  syncYearOptions();
  // Carousel metadata/image problems must never hide the actual video catalog.
- try{noctraSpotlight.update();}catch(e){console.warn('ANTOO PELIS spotlight render failed:',e);}
+ try{noctraSpotlight.update();}catch(e){console.warn('ANTOO spotlight render failed:',e);}
  const local=window.noctraCloud?.user?.role==='admin'?movies:[];
  const totalMovies=new Map([...(window.noctraCloud?.movies||[]),...local].filter(m=>!m.seriesName).map(m=>[m.fileId||m.id,m]));
  $('#count').textContent=totalMovies.size;
@@ -240,7 +240,7 @@ const noctraSpotlight=(()=>{
    if(!eligible.length){
      chosen=[];carousel.hidden=true;play.hidden=true;info.hidden=true;
      backdrop.hidden=true;title.textContent='Descubre tu próxima película.';
-     description.textContent='Explora las películas de ANTOO PELIS y encuentra tu próxima historia.';
+     description.textContent='Explora las películas de ANTOO y encuentra tu próxima historia.';
      return;
    }
    const pickDaily=(pool,count,salt)=>{
@@ -277,6 +277,6 @@ function playMovie(m){
 // El botón antiguo «Tu espacio» se retiró; las herramientas del administrador permanecen en Administrar.
 $('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,movies},null,2)],{type:'application/json'}));a.download='noctra-catalogo.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('Copia del catálogo exportada.');};
 $('#import').onclick=()=>$('#import-file').click();
-$('#import-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>5e6)throw Error();const d=JSON.parse(await f.text());if(d.version!==1||!Array.isArray(d.movies)||d.movies.length>2000||!d.movies.every(validMovie))throw Error();let n=0;for(const m of d.movies){if(!movies.some(x=>driveId(x.drive)===driveId(m.drive))){movies.push({...m,id:crypto.randomUUID(),poster:posterURL(m.poster)});n++;}}const ok=persist();render();if(ok)toast(`${n} películas importadas.`);}catch{toast('Archivo no válido. Selecciona una copia JSON exportada por ANTOO PELIS.');}finally{e.target.value='';}};
+$('#import-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>5e6)throw Error();const d=JSON.parse(await f.text());if(d.version!==1||!Array.isArray(d.movies)||d.movies.length>2000||!d.movies.every(validMovie))throw Error();let n=0;for(const m of d.movies){if(!movies.some(x=>driveId(x.drive)===driveId(m.drive))){movies.push({...m,id:crypto.randomUUID(),poster:posterURL(m.poster)});n++;}}const ok=persist();render();if(ok)toast(`${n} películas importadas.`);}catch{toast('Archivo no válido. Selecciona una copia JSON exportada por ANTOO.');}finally{e.target.value='';}};
 document.body.classList.toggle('antoo-home-page',page==='home');
 render();

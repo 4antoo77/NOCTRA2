@@ -1,4 +1,4 @@
-/* ANTOO PELIS | Integración principal de libmedia AVPlayer.
+/* ANTOO | Integración principal de libmedia AVPlayer.
  * Coordina los módulos independientes (avplayer-es, avplayer-options,
  * avplayer-seek, avplayer-controls, avplayer-captions) sin sobrescribirlos
  * ni interferir con player-fullscreen.js o watch-state.js.

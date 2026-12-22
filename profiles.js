@@ -1,4 +1,4 @@
-/* ANTOO PELIS · perfiles dentro de una cuenta («¿Quién está viendo?»).
+/* ANTOO · perfiles dentro de una cuenta («¿Quién está viendo?»).
  * Cada perfil tiene su propio progreso, «Mi lista» y títulos vistos (el servidor los separa por la cabecera X-Profile).
  * Se carga justo después de iniciar sesión, antes que el resto de la aplicación.
  */
@@ -337,7 +337,7 @@
         data.favorites.push(...keys);
         write(localStorage, flag, '1');
       } catch (e) {
-        console.warn('ANTOO PELIS: no se pudo mover Mi lista al servidor.', e);
+        console.warn('ANTOO: no se pudo mover Mi lista al servidor.', e);
       }
     }
     cloud.setProfileData(data);
@@ -350,7 +350,7 @@
       enabled = true;
     } catch (e) {
       // Worker sin la versión con perfiles: la aplicación sigue funcionando como antes.
-      console.warn('ANTOO PELIS: perfiles no disponibles.', e);
+      console.warn('ANTOO: perfiles no disponibles.', e);
       return;
     }
     const saved = Number(read(sessionStorage, sessionKey()));

@@ -1,4 +1,4 @@
-/* ANTOO PELIS · progreso sincronizado, actividad y episodios. */
+/* ANTOO · progreso sincronizado, actividad y episodios. */
 (()=>{
  'use strict';
  const $=id=>document.getElementById(id);
@@ -6,7 +6,7 @@
  const account=()=>String(window.noctraCloud?.scope||window.noctraCloud?.user?.id||'anonymous');
  const storageKey=()=>`noctra2.watch-progress.${account()}`;
  const read=()=>{try{const v=JSON.parse(localStorage.getItem(storageKey())||'[]');return Array.isArray(v)?v.filter(x=>x&&x.fileId&&Number(x.position)>0):[];}catch{return [];}};
- function write(items){try{localStorage.setItem(storageKey(),JSON.stringify(items.slice(0,100)));}catch(e){console.warn('ANTOO PELIS: no se pudo guardar el progreso.',e);}}
+ function write(items){try{localStorage.setItem(storageKey(),JSON.stringify(items.slice(0,100)));}catch(e){console.warn('ANTOO: no se pudo guardar el progreso.',e);}}
  const mediaId=m=>'gdrive-'+String(m?.fileId||'');
  function api(){return window.noctraCloud?.request;}
  function readPlayerMetrics(player,timeScale){
@@ -50,13 +50,13 @@
        }
        const merged=[...byId.entries()].map(([fileId,x])=>({fileId,position:Math.round(Number(x.position)||0),duration:Math.round(Number(x.duration)||0),updated:Number(x.updated)||Date.now(),dirty:false})).filter(x=>x.position>0&&!(x.duration>0&&x.position/x.duration>=.96)).sort((a,b)=>b.updated-a.updated).slice(0,100);
        write(merged);lastSync=Date.now();render();
-     }catch(e){console.warn('ANTOO PELIS: no se pudo sincronizar el progreso.',e);}
+     }catch(e){console.warn('ANTOO: no se pudo sincronizar el progreso.',e);}
      finally{syncing=null;}
    })();return syncing;
  }
  function sendEvent(type,media,errorCode='',keepalive=false){
    const send=api();if(!send||!media?.fileId)return;
-   void send('/api/watch/event',{method:'POST',keepalive,body:{type,mediaId:mediaId(media),...(type==='error'?{errorCode}:{})}}).catch(e=>console.warn('ANTOO PELIS: no se pudo registrar la actividad.',e));
+   void send('/api/watch/event',{method:'POST',keepalive,body:{type,mediaId:mediaId(media),...(type==='error'?{errorCode}:{})}}).catch(e=>console.warn('ANTOO: no se pudo registrar la actividad.',e));
  }
  function progressEntry(fileId){
    return read().find(x=>String(x.fileId)===String(fileId));
@@ -122,7 +122,7 @@
    if(force||now-lastSync>15000){
      lastSync=now;
      const req=api()?.('/api/watch/progress',{method:'POST',keepalive:force,body:{mediaId:mediaId(active.media),position:Math.round(position),duration:Math.round(duration)}});
-     if(req)void req.then(()=>markSynced(fileId)).catch(e=>console.warn('ANTOO PELIS: no se pudo guardar el progreso en el servidor.',e));
+     if(req)void req.then(()=>markSynced(fileId)).catch(e=>console.warn('ANTOO: no se pudo guardar el progreso en el servidor.',e));
    }
  }
  function update(){
@@ -164,7 +164,7 @@
  function clearProgress(fileId,{remote=false}={}){
    const id=String(fileId||'');if(!id)return;
    write(read().filter(x=>String(x.fileId)!==id));render();
-   if(remote)void api()?.('/api/watch/progress',{method:'POST',body:{mediaId:'gdrive-'+id,remove:true}}).catch(e=>console.warn('ANTOO PELIS: no se pudo quitar el progreso.',e));
+   if(remote)void api()?.('/api/watch/progress',{method:'POST',body:{mediaId:'gdrive-'+id,remove:true}}).catch(e=>console.warn('ANTOO: no se pudo quitar el progreso.',e));
  }
  window.addEventListener('pagehide',()=>save(true));
  window.noctraWatchState={render,decorateCards,clearProgress,progressElement,getResumeAt,getNext,playNext:next,setQueue,attach,detach,syncFromServer,readPlayerMetrics,reportError(media,code='PLAYER_ERROR'){sendEvent('error',media,code);},resume(media){

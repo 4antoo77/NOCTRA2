@@ -1,4 +1,4 @@
-/* ANTOO PELIS · Subtítulos integrados MKV y archivos externos.
+/* ANTOO · Subtítulos integrados MKV y archivos externos.
  * No modifica los vídeos. Decodificación MKV: libmedia.
  * Archivos SRT/VTT/ASS/SSA: lector independiente, visible en móvil/iOS.
  */
