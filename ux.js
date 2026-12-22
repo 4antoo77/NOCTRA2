@@ -1,4 +1,4 @@
-/* ANTOO PELIS · mejoras de interfaz: búsqueda con sugerencias, vista previa al pasar el mouse,
+/* ANTOO · mejoras de interfaz: búsqueda con sugerencias, vista previa al pasar el mouse,
  * filtros recordados, apariencia (tema y tamaño de letra), instalación como app, estados vacíos,
  * aviso de conexión y navegación con teclado/control remoto. Se carga tras iniciar sesión.
  */
@@ -456,10 +456,10 @@
     const bar = mk('div', 'ux-install');
     bar.id = 'ux-install';
     bar.setAttribute('role', 'region');
-    bar.setAttribute('aria-label', 'Instalar ANTOO PELIS');
+    bar.setAttribute('aria-label', 'Instalar ANTOO');
     const text = mk('div', 'ux-install-text');
     text.append(
-      mk('strong', null, 'Instala ANTOO PELIS'),
+      mk('strong', null, 'Instala ANTOO'),
       mk('span', null, canPrompt ? 'Ábrela como una app, sin la barra del navegador.' : 'Toca Compartir y luego «Añadir a pantalla de inicio».')
     );
     const dismiss = mk('button', 'ux-install-x', '×');

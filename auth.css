@@ -67,7 +67,7 @@ body.auth-locked #noctra-app{display:none!important}
 #noctra-admin-dialog .antoo-avatar-editor button{padding:10px 12px;border:1px solid #ffffff33;border-radius:8px;background:#352742}
 @media(max-width:700px){#antoo-profile-dialog{padding:18px}.antoo-avatar-large{width:92px;height:92px}}
 
-/* ANTOO PELIS | Profile photos and layout consistency on all devices */
+/* ANTOO | Profile photos and layout consistency on all devices */
 body.abyss-noctra .noctra-userbar{align-items:center;justify-content:flex-end}
 body.abyss-noctra .antoo-profile-trigger{display:inline-flex;align-items:center;justify-content:center;gap:9px;max-width:100%;line-height:1.3;min-width:0}
 body.abyss-noctra .antoo-profile-avatar{

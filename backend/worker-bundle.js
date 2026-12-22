@@ -465,10 +465,10 @@ async function runHealthCheck(db, env) {
   if (result.configured && !result.ok && (!previous || previous.ok !== false)) {
     await sendAlert(
       env,
-      `ANTOO PELIS: Google Drive dej\xF3 de funcionar. ${result.error} Revisa GOOGLE_REFRESH_TOKEN.`
+      `ANTOO: Google Drive dej\xF3 de funcionar. ${result.error} Revisa GOOGLE_REFRESH_TOKEN.`
     );
   } else if (result.ok && previous && previous.ok === false) {
-    await sendAlert(env, "ANTOO PELIS: Google Drive volvi\xF3 a funcionar.");
+    await sendAlert(env, "ANTOO: Google Drive volvi\xF3 a funcionar.");
   }
   return result;
 }
@@ -513,7 +513,7 @@ async function runBackup(db, env) {
   } catch (e) {
     const message = e instanceof HttpError ? e.message : "Error inesperado al crear la copia.";
     await setState(db, "last_backup", { ok: false, error: message });
-    await sendAlert(env, "ANTOO PELIS: fall\xF3 la copia de seguridad diaria. " + message);
+    await sendAlert(env, "ANTOO: fall\xF3 la copia de seguridad diaria. " + message);
     throw e;
   }
 }

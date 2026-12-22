@@ -386,7 +386,7 @@ body.abyss-noctra .abyss-hero-direction{font-size:9px;color:#c6c9d5}
 }
 
 
-/* ANTOO PELIS: deja solo las portadas en tarjetas de películas y series. */
+/* ANTOO: deja solo las portadas en tarjetas de películas y series. */
 body.abyss-noctra .movie-card .card-info,
 body.abyss-noctra .movie-card>p,
 body.abyss-noctra .movie-card .poster-text,

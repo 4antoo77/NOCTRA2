@@ -3,7 +3,7 @@
  * - Fuentes, íconos e imágenes: caché primero (casi nunca cambian).
  * - Nunca toca la API, el video (peticiones Range) ni otros orígenes salvo las imágenes de TMDB.
  */
-const VERSION = 'antoo-v1';
+const VERSION = 'antoo-v2';
 const SHELL = `${VERSION}-shell`;
 const STATIC = `${VERSION}-static`;
 const IMAGES = `${VERSION}-images`;

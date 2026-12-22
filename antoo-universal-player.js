@@ -1,4 +1,4 @@
-/* ANTOO PELIS | Reproductor Universal Multi-Motor
+/* ANTOO | Reproductor Universal Multi-Motor
  * Funciona en escritorio, iOS Safari, Android Chrome, tablets y TVs:
  *  - Selección inteligente + respaldo automático: Nativo HTML5 <-> Movi MKV <-> AVPlayer WASM
  *  - Controles cinematográficos táctiles y de teclado, gestos (±10s, 2x pulsado, brillo, volumen)
@@ -1267,7 +1267,7 @@
           : [];
         navigator.mediaSession.metadata = new MediaMetadata({
           title: titleEl.textContent,
-          artist: media.seriesTitle || 'ANTOO PELIS',
+          artist: media.seriesTitle || 'ANTOO',
           album: media.genre || 'Catálogo',
           artwork
         });

@@ -1,4 +1,4 @@
-/* ANTOO PELIS · Ocultar barra y progreso de AVPlayer cuando no se usan.
+/* ANTOO · Ocultar barra y progreso de AVPlayer cuando no se usan.
    El gesto táctil y el mouse hacen reaparecer los controles. */
 (()=>{
  'use strict';

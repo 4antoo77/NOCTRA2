@@ -1,4 +1,4 @@
-/* ANTOO PELIS | Núcleo lógico universal del reproductor.
+/* ANTOO | Núcleo lógico universal del reproductor.
  * Selección inteligente de motor, cadena de respaldo, subtítulos (SRT/VTT/ASS)
  * con desplazamiento temporal y utilidades puras compartidas entre navegadores y pruebas.
  */

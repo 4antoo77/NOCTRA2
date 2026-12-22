@@ -60,7 +60,7 @@ async function lazySchemas() {
 export async function backupToSql(backup) {
   if (!backup || typeof backup !== 'object' || !backup.tables)
     throw new Error('No parece una copia de seguridad de ANTOO.');
-  const out = ['-- Restauración generada desde una copia de ANTOO PELIS.'];
+  const out = ['-- Restauración generada desde una copia de ANTOO.'];
   for (const sql of await lazySchemas()) out.push(sql.trim().replace(/;?$/, ';'));
   const names = [
     ...ORDER.filter(t => t in backup.tables),

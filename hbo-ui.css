@@ -1,4 +1,4 @@
-/* ANTOO PELIS · capa visual "streaming premium".
+/* ANTOO · capa visual "streaming premium".
  * Se carga la última y sustituye el aspecto anterior (cabecera flotante,
  * hero con carrusel vertical, rejilla) por: cabecera transparente, hero a
  * pantalla completa, filas horizontales por género y fichas con vista previa.
@@ -1365,3 +1365,9 @@ html[data-font="xl"] body { zoom: 1.25; }
 
 /* El texto de las insignias va como contenido CSS: es decorativo y su significado ya está en el aria-label de la ficha */
 .hbo-resume-badge::after, .hbo-seen::after { content: attr(data-text); }
+
+/* ─────────── Logo (A con corona) ─────────── */
+.brand-mark { width: 1.5em; height: 1.5em; flex: none; }
+html body.abyss-noctra #noctra-app > header .brand { display: inline-flex; align-items: center; gap: .3em; }
+html body.abyss-noctra #noctra-login .login-brand { display: flex; align-items: center; justify-content: center; gap: .3em; }
+html body.abyss-noctra #auth-loading .brand-mark { width: 96px; height: 96px; }

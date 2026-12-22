@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="30 27 452 452" role="img" aria-label="ANTOO">
+  <defs>
+    <linearGradient id="a" gradientUnits="userSpaceOnUse" x1="146" y1="262" x2="366" y2="446"><stop offset=".25" stop-color="#ecffd1"/><stop offset="1" stop-color="#d9f59c"/></linearGradient>
+    <linearGradient id="c" gradientUnits="userSpaceOnUse" x1="0" y1="56" x2="0" y2="221"><stop offset="0" stop-color="#ecffd1"/><stop offset="1" stop-color="#b9dc78"/></linearGradient>
+    <radialGradient id="g" cx=".5" cy="0" r=".9"><stop offset="0" stop-color="#d9f59c" stop-opacity=".34"/><stop offset="1" stop-color="#d9f59c" stop-opacity="0"/></radialGradient>
+  </defs>
+  <g fill="url(#c)" stroke="url(#c)" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M165 178 146 92l62 42 48-70 48 70 62-42-19 86Z" stroke-width="18"/>
+    <path d="M167 210h178" fill="none" stroke-width="22"/>
+    <g stroke="none"><circle cx="146" cy="86" r="17"/><circle cx="256" cy="56" r="19"/><circle cx="366" cy="86" r="17"/></g>
+  </g>
+  <g fill="none" stroke="url(#a)" stroke-width="50" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M146 446 256 262l110 184"/><path d="M198 386h116"/>
+  </g>
+</svg>

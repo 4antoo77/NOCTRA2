@@ -1,4 +1,4 @@
-/* ANTOO PELIS | Movi Player fullscreen (no extra player buttons).
+/* ANTOO | Movi Player fullscreen (no extra player buttons).
    Genuine OS fullscreen on capable browsers, native iPhone video when available;
    viewport-only fallback for iPhone canvas/MKV where WebKit blocks fullscreen. */
 (()=>{
@@ -144,7 +144,7 @@
  dlg.addEventListener('close',()=>{
    const back=returnAfterClose||returnToInfo;
    reset({exitNative:true});player=null;returnAfterClose=null;returnToInfo=null;
-   if(back)setTimeout(()=>{try{back();}catch(e){console.warn('ANTOO PELIS back:',e);}},170);
+   if(back)setTimeout(()=>{try{back();}catch(e){console.warn('ANTOO back:',e);}},170);
  });
  dlg.addEventListener('cancel',e=>{if(!player)return;e.preventDefault();goBack(e,player);});
  document.addEventListener('keydown',e=>{

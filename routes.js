@@ -1,4 +1,4 @@
-/* ANTOO PELIS | SPA routes with shareable movie, series and episode URLs.
+/* ANTOO | SPA routes with shareable movie, series and episode URLs.
  * Everything stays in the same application; private media remain authenticated.
  */
 (()=>{
@@ -111,7 +111,7 @@
          if(tail.includes('/episodio/'))requestAnimationFrame(()=>markEpisode(addPrefix(path)));
        }else if(typeof toast==='function')toast('Esa serie no está disponible en tu catálogo.');
      }
-   }catch(e){console.warn('ANTOO PELIS route:',e);}
+   }catch(e){console.warn('ANTOO route:',e);}
    finally{restoring=false;}
  }
  const api={

@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b0911">
   <meta name="robots" content="noindex">
-  <title>ANTOO PELIS · Reproductor Universal</title>
+  <title>ANTOO · Reproductor Universal</title>
   <link rel="stylesheet" href="avplayer-main.css?v=20261013-mobile-back1">
   <link rel="stylesheet" href="antoo-universal-player.css?v=20261205-uplayer7">
   <style>
@@ -37,7 +37,7 @@
 </head>
 <body>
   <main>
-    <a class="top-link" href="/antoopelis/">← Volver a ANTOO PELIS</a>
+    <a class="top-link" href="/antoopelis/">← Volver a ANTOO</a>
     <h1>Reproductor Universal ANTOO</h1>
     <p class="lead">Prueba cualquier película o serie publicada de tu catálogo o un archivo local de tu dispositivo (MP4, MKV, WebM, MOV) con selección automática de motor, respaldo sin cortes, subtítulos externos, gestos táctiles y pantalla completa universal.</p>
 
@@ -98,7 +98,7 @@
 
     async function req(path, options = {}) {
       if (!token || !/^https:\/\//.test(root)) {
-        throw Error('Inicia sesión en ANTOO PELIS para cargar tu catálogo, o selecciona un archivo local arriba.');
+        throw Error('Inicia sesión en ANTOO para cargar tu catálogo, o selecciona un archivo local arriba.');
       }
       const response = await fetch(root + path, {
         method: options.method || 'GET',
