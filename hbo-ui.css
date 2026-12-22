@@ -1368,6 +1368,14 @@ html[data-font="xl"] body { zoom: 1.25; }
 
 /* ─────────── Logo (A con corona) ─────────── */
 .brand-mark { width: 1.5em; height: 1.5em; flex: none; }
-html body.abyss-noctra #noctra-app > header .brand { display: inline-flex; align-items: center; gap: .3em; }
-html body.abyss-noctra #noctra-login .login-brand { display: flex; align-items: center; justify-content: center; gap: .3em; }
 html body.abyss-noctra #auth-loading .brand-mark { width: 96px; height: 96px; }
+/* El nombre lleva la corona puesta sobre la primera A. */
+html body.abyss-noctra .wordmark {
+  position: relative; display: inline-block; color: inherit; font: inherit; letter-spacing: inherit;
+  background-image: linear-gradient(95deg, #fff 30%, #b9b0ff 100%);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+}
+html body.abyss-noctra .wordmark::before {
+  content: ""; position: absolute; left: 0; bottom: calc(100% - .09em); width: .74em; height: .54em;
+  background: url("assets/antoo-crown-top.svg") center bottom / contain no-repeat;
+}
