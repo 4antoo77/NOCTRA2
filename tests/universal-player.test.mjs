@@ -431,6 +431,100 @@ test('universal-player: siguiente episodio con cuenta atrás cancelable, saltar 
   assert.match(src, /nextCancelled = true/);
   assert.match(src, /aup-intro-btn/);
   assert.match(src, /aup-help/);
-  // Los dos manejadores de «terminó el episodio» usan la cuenta atrás.
-  assert.equal(src.split('startNextCountdown();').length - 1, 2);
+  // Un único final para todos los motores: lo definen aquí y lo llaman los tres sitios que lo detectan.
+  assert.equal(src.split('startNextCountdown();').length - 1, 1);
+  assert.equal(src.split('handleEnded();').length - 1, 3);
+});
+
+test('antoo-player-core: los textos de los controles salen en español', () => {
+  const core = loadCore();
+  assert.equal(core.formatRate(1), 'Normal');
+  assert.equal(core.formatRate(1.25), '1,25×');
+  assert.equal(core.formatRate(undefined), 'Normal');
+  assert.equal(core.formatOffset(0), 'Sin ajuste');
+  assert.equal(core.formatOffset(0.5), '0,5 s más tarde');
+  assert.equal(core.formatOffset(-1.25), '1,25 s antes');
+  assert.equal(core.formatLength(0), '');
+  assert.equal(core.formatLength(45), '45 min');
+  assert.equal(core.formatLength(120), '2 h');
+  assert.equal(core.formatLength(96), '1 h 36 min');
+  assert.equal(core.languageName('spa'), 'Español');
+  assert.equal(core.languageName('und'), '');
+  assert.equal(core.languageName(''), '');
+});
+
+test('antoo-player-core: describeTrack da un nombre claro a cada pista de audio y subtítulos', () => {
+  const core = loadCore();
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  assert.deepEqual(plain(core.describeTrack({ language: 'spa', title: 'Latino', codec: 'ac3', channels: 6 }, 0, 'audio')), { label: 'Español · Latino', note: 'Dolby Digital · 5.1' });
+  assert.deepEqual(plain(core.describeTrack({ language: 'spa', title: 'Español latino', codec: 'A_OPUS', channels: 1 }, 0, 'audio')).label, 'Español latino');
+  assert.deepEqual(plain(core.describeTrack({ language: 'eng', title: 'English' }, 1, 'subtitle')), { label: 'Inglés', note: '' });
+  assert.deepEqual(plain(core.describeTrack({}, 2, 'audio')), { label: 'Audio 3', note: '' });
+  assert.equal(core.isImageSubtitle({ codec: 'hdmv_pgs_subtitle' }), true);
+  assert.equal(core.isImageSubtitle({ subtitleType: 'image' }), true);
+  assert.equal(core.isImageSubtitle({ codec: 'subrip' }), false);
+  assert.match(core.describeTrack({ language: 'spa', codec: 'dvd_subtitle', forced: true }, 0, 'subtitle').note, /otro idioma · En imagen/);
+});
+
+test('antoo-player-core: los saltos seguidos se suman y nunca salen del video', () => {
+  const core = loadCore();
+  const first = core.accumulateSeek(null, 10, 1000, 100, 600);
+  assert.equal(first.target, 110);
+  const second = core.accumulateSeek(first, 10, 1300, 101, 600);
+  assert.equal(second.total, 20);
+  assert.equal(second.target, 120, 'el segundo toque suma sobre el punto de partida, no sobre lo que ya avanzó');
+  assert.equal(core.accumulateSeek(second, -10, 1500, 120, 600).total, -10, 'cambiar de dirección empieza otra cuenta');
+  assert.equal(core.accumulateSeek(second, 10, 9000, 128, 600).target, 138, 'pasado un rato, empieza otra cuenta');
+  assert.equal(core.accumulateSeek(null, -10, 0, 4, 600).target, 0);
+  assert.ok(core.accumulateSeek(null, 10, 0, 598, 600).target <= 600);
+  assert.equal(core.swipeSpan(300), 60);
+  assert.equal(core.swipeSpan(2400), 144);
+  assert.equal(core.swipeSpan(9000), 240);
+});
+
+test('antoo-player-core: computeLetterbox mide la franja negra bajo la imagen', () => {
+  const core = loadCore();
+  assert.equal(core.computeLetterbox('contain', 390, 780, 640, 360), 280);
+  assert.equal(core.computeLetterbox('contain', 1280, 720, 1280, 720), 0);
+  assert.equal(core.computeLetterbox('contain', 1280, 720, 1920, 800), 93);
+  assert.equal(core.computeLetterbox('cover', 390, 780, 640, 360), 0);
+  assert.equal(core.computeLetterbox('4:3', 1000, 1000), 125);
+  assert.equal(core.computeLetterbox('contain', 0, 0, 640, 360), 0);
+});
+
+test('avplayer-main: las pistas de libmedia se entregan con los mismos datos que en los otros motores', async () => {
+  const calls = [];
+  const sandbox = {
+    console, Uint8Array, WebAssembly, Number, String, Boolean, Set, Object, BigInt, Math, Promise,
+    navigator: { userAgent: 'Mozilla/5.0', maxTouchPoints: 0 },
+    document: { documentElement: { classList: { remove() {} } } },
+    window: { antooAVCaptions: { clear() {}, useNative: () => calls.push('texto'), setEnabled: (_p, on) => calls.push(`texto:${on}`) } }
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'avplayer-main.js'), 'utf8'), sandbox);
+  const engine = sandbox.window.antooAVPlayerMain;
+  let selected = 2;
+  const player = {
+    getStreams: () => [
+      { id: 0, mediaType: 'Video', codecparProxy: { codecId: 27, width: 1920, height: 800 } },
+      { id: 1, mediaType: 'Audio', metadata: { language: 'spa', title: 'Latino' }, codecparProxy: { codecId: 86018, chLayout: { nbChannels: 6 } } },
+      { id: 2, mediaType: 'Subtitle', metadata: { language: 'spa' }, codecparProxy: { codecId: 94225 } },
+      { id: 3, mediaType: 'Subtitle', metadata: { language: 'eng' }, codecparProxy: { codecId: 94214 } }
+    ],
+    getSelectedSubtitleStreamId: () => selected,
+    selectSubtitle: async (id) => { selected = id; },
+    setSubtitleEnable: (on) => calls.push(`pista:${on}`)
+  };
+  const [audio] = engine.tracks(player, 'audio');
+  assert.equal(audio.id, 1);
+  assert.equal(audio.title, 'Latino');
+  assert.equal(audio.language, 'spa');
+  assert.equal(audio.channels, 6);
+  assert.equal(engine.tracks(player, 'video')[0].width, 1920);
+  assert.deepEqual(engine.tracks(player, 'subtitle').map((track) => track.subtitleType).join(), 'text,image');
+  assert.equal(await engine.selectSubtitle(player, 3), false, 'los subtítulos en imagen no se pueden mostrar');
+  assert.equal(await engine.selectSubtitle(player, 2), true);
+  assert.deepEqual(calls.splice(0), ['pista:false', 'pista:true', 'texto']);
+  assert.equal(await engine.selectSubtitle(player, null), true);
+  assert.deepEqual(calls.splice(0), ['texto:false', 'pista:false']);
 });

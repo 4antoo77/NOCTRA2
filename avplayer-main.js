@@ -1,7 +1,6 @@
 /* ANTOO | Integración principal de libmedia AVPlayer.
- * Coordina los módulos independientes (avplayer-es, avplayer-options,
- * avplayer-seek, avplayer-controls, avplayer-captions) sin sobrescribirlos
- * ni interferir con player-fullscreen.js o watch-state.js.
+ * Es el último motor de respaldo de antoo-universal-player.js, que pone los mandos;
+ * avplayer-captions.js se ocupa de los subtítulos.
  */
 (() => {
   'use strict';
@@ -106,8 +105,55 @@
     }
   }
 
+  // --- Pistas, con los mismos datos que dan los otros motores ---
+  function tracks(player, kind) {
+    let streams = [];
+    try { streams = player?.getStreams?.() || []; } catch {}
+    return streams
+      .filter((stream) => String(stream.mediaType || '').toLowerCase().includes(kind))
+      .map((stream) => {
+        const params = stream.codecparProxy || stream.codecpar || {};
+        const codecId = Number(params.codecId);
+        return {
+          id: Number(stream.id),
+          title: stream.metadata?.title || stream.metadata?.name || '',
+          language: stream.metadata?.language || stream.metadata?.languageString || '',
+          codec: DECODER_CODECS[codecId] || '',
+          channels: Number(params.chLayout?.nbChannels) || 0,
+          width: Number(params.width) || 0,
+          height: Number(params.height) || 0,
+          // libmedia solo decodifica subtítulos de texto; los de imagen (PGS, DVD) no.
+          subtitleType: kind === 'subtitle' && Number.isFinite(codecId) && !TEXT_SUBTITLE_CODECS.has(codecId) ? 'image' : 'text'
+        };
+      });
+  }
+
+  function selectedSubtitle(player) {
+    try { return Number(player?.getSelectedSubtitleStreamId?.() ?? -1); } catch { return -1; }
+  }
+
+  // id nulo = desactivar. Devuelve false si la pista no se puede mostrar.
+  async function selectSubtitle(player, id) {
+    if (id == null) {
+      window.antooAVCaptions?.setEnabled?.(player, false);
+      player.setSubtitleEnable?.(false);
+      return true;
+    }
+    const track = tracks(player, 'subtitle').find((item) => item.id === Number(id));
+    if (!track || track.subtitleType === 'image') return false;
+    window.antooAVCaptions?.clear?.(player);
+    if (selectedSubtitle(player) !== track.id) await player.selectSubtitle?.(track.id);
+    if (selectedSubtitle(player) !== track.id) return false;
+    // libmedia puede conservar la pista elegida con el decodificador parado: apagarlo y encenderlo lo reinicia.
+    player.setSubtitleEnable?.(false);
+    player.setSubtitleEnable?.(true);
+    window.antooAVCaptions?.useNative?.(player);
+    return true;
+  }
+
+  // Con controls: false quien llama pone los mandos: aquí quedan la imagen, el sonido y los subtítulos (onCue).
   async function start(params = {}) {
-    const { url, frame, dialog, hint, resumeAt = 0, media = null } = params;
+    const { url, frame, dialog, hint, resumeAt = 0, media = null, controls = true, onCue = null } = params;
     if (!url || !frame || !dialog) {
       throw new Error('Faltan parámetros para iniciar AVPlayer.');
     }
@@ -117,7 +163,7 @@
 
     setHint(hint, '');
     frame.replaceChildren();
-    dialog.classList.add('antoo-avplayer-active');
+    if (controls) dialog.classList.add('antoo-avplayer-active');
 
     const Constructor = await loadConstructor();
     if (runId !== serial || !dialog.open) return null;
@@ -126,16 +172,17 @@
       container: frame,
       enableWorker: globalThis.crossOriginIsolated === true
         && typeof globalThis.SharedArrayBuffer === 'function',
-      ui: { hasFolder: false, hasHeader: false, hasFooter: true },
+      ui: { hasFolder: false, hasHeader: false, hasFooter: controls },
       audioWorkletBufferLength: isMobileDevice() ? 64 : 32,
       preLoadTime: 6,
       lowLatency: false,
       getWasm: resolveWasmUrl
     });
 
-    const optionsController = window.antooAvplayerOptions?.create?.(player, frame) || null;
-    const seekController = window.antooAVSeek?.create?.(player, frame, dialog) || null;
-    const controlsController = window.antooAVControls?.create?.(player, frame, dialog) || null;
+    if (!controls) player.keyboard?.destroy?.();
+    const optionsController = controls ? window.antooAvplayerOptions?.create?.(player, frame) || null : null;
+    const seekController = controls ? window.antooAVSeek?.create?.(player, frame, dialog) || null : null;
+    const controlsController = controls ? window.antooAVControls?.create?.(player, frame, dialog) || null : null;
     let captionsController = null;
 
     session = {
@@ -174,7 +221,7 @@
         };
       }
 
-      captionsController = window.antooAVCaptions?.create?.(player, frame, dialog) || null;
+      captionsController = window.antooAVCaptions?.create?.(player, frame, dialog, { onText: onCue }) || null;
       if (session && session.player === player) session.captions = captionsController;
 
       optionsController?.refresh?.();
@@ -218,6 +265,9 @@
     stop,
     checkSimdSupport,
     resolveWasmUrl,
+    tracks,
+    selectedSubtitle,
+    selectSubtitle,
     get active() {
       return Boolean(session);
     },

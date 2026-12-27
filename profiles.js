@@ -4,20 +4,22 @@
  */
 (() => {
   'use strict';
+  // Dibujo y color de fondo de cada avatar.
   const AVATARS = {
-    a1: ['🦊', '#fb923c', '#c2410c'],
-    a2: ['🐼', '#94a3b8', '#334155'],
-    a3: ['🦁', '#fbbf24', '#b45309'],
-    a4: ['🐯', '#f59e0b', '#9a3412'],
-    a5: ['🐸', '#4ade80', '#15803d'],
-    a6: ['🐙', '#f472b6', '#9d174d'],
-    a7: ['🦄', '#c4b5fd', '#6d28d9'],
-    a8: ['🐧', '#60a5fa', '#1d4ed8'],
-    a9: ['🦉', '#a78bfa', '#5b21b6'],
-    a10: ['🐺', '#9ca3af', '#374151'],
-    a11: ['🐱', '#fda4af', '#be123c'],
-    a12: ['🐶', '#d6a96b', '#78350f']
+    a1: ['🦊', '#7d431f'],
+    a2: ['🐼', '#4a5465'],
+    a3: ['🦁', '#7a5a18'],
+    a4: ['🐯', '#7f4b17'],
+    a5: ['🐸', '#2f6340'],
+    a6: ['🐙', '#7d385c'],
+    a7: ['🦄', '#5a478f'],
+    a8: ['🐧', '#2e5287'],
+    a9: ['🦉', '#514180'],
+    a10: ['🐺', '#4d525c'],
+    a11: ['🐱', '#823b4c'],
+    a12: ['🐶', '#6d4c2d']
   };
+  const { icon } = window.antooUI;
   const mk = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -54,13 +56,13 @@
     node.setAttribute('aria-hidden', 'true');
     const preset = AVATARS[profile?.avatar];
     if (preset) {
-      node.style.background = 'linear-gradient(145deg,' + preset[1] + ',' + preset[2] + ')';
+      node.style.background = preset[1];
       node.textContent = preset[0];
       return node;
     }
     const own = String(profile?.photo || '');
     const url = /^data:image\/(?:jpeg|png|webp);base64,/.test(own) ? own : String(cloud?.user?.avatarUrl || '');
-    node.style.background = 'linear-gradient(145deg,#8b6cd6,#3b2a66)';
+    node.style.background = '#4a3f78';
     if (/^https:\/\//i.test(url) || url === own) {
       const img = document.createElement('img');
       img.alt = '';
@@ -127,8 +129,10 @@
       const manage = mk('button', 'secondary hp-manage', 'Administrar perfiles');
       manage.type = 'button';
       let editing = false;
+      const app = document.getElementById('noctra-app');
       const done = profile => {
         root.remove();
+        app.inert = false;
         document.documentElement.classList.remove('hp-open');
         resolve(profile);
       };
@@ -138,12 +142,17 @@
       function paint() {
         title.textContent = editing ? 'Administrar perfiles' : '¿Quién está viendo?';
         manage.textContent = editing ? 'Listo' : 'Administrar perfiles';
+        actions.hidden = false;
         grid.replaceChildren();
         for (const p of profiles) {
           const tile = mk('button', 'hp-tile');
           tile.type = 'button';
           const art = avatarNode(p, 'xl');
-          if (editing) art.append(mk('span', 'hp-edit-badge', '✎'));
+          if (editing) {
+            const badge = mk('span', 'hp-edit-badge');
+            badge.innerHTML = icon('edit');
+            art.append(badge);
+          }
           tile.append(art, mk('span', 'hp-name', p.name));
           tile.setAttribute('aria-label', (editing ? 'Editar perfil ' : 'Entrar como ') + p.name);
           if (Number(p.id) === Number(current?.id)) tile.classList.add('is-current');
@@ -153,7 +162,9 @@
         if (profiles.length < maxProfiles) {
           const add = mk('button', 'hp-tile hp-tile--add');
           add.type = 'button';
-          add.append(mk('span', 'hp-avatar hp-avatar--xl hp-avatar--add', '+'), mk('span', 'hp-name', 'Añadir perfil'));
+          const plus = mk('span', 'hp-avatar hp-avatar--xl hp-avatar--add');
+          plus.innerHTML = icon('plus');
+          add.append(plus, mk('span', 'hp-name', 'Añadir perfil'));
           add.addEventListener('click', () => form(null));
           grid.append(add);
         }
@@ -162,6 +173,7 @@
 
       function form(profile) {
         const isNew = !profile;
+        actions.hidden = true; // el formulario trae sus propios botones
         grid.replaceChildren();
         title.textContent = isNew ? 'Nuevo perfil' : 'Editar perfil';
         const f = mk('form', 'hp-form');
@@ -201,7 +213,8 @@
         file.type = 'file';
         file.accept = 'image/*';
         file.hidden = true;
-        const upload = mk('button', 'hp-pick hp-pick--upload', '📷');
+        const upload = mk('button', 'hp-pick hp-pick--upload');
+        upload.innerHTML = icon('camera');
         upload.type = 'button';
         upload.setAttribute('aria-label', 'Subir una foto');
         upload.title = 'Subir una foto';
@@ -301,7 +314,8 @@
       });
       actions.append(manage);
       if (closable) {
-        const close = mk('button', 'hp-close', '×');
+        const close = mk('button', 'hp-close');
+        close.innerHTML = icon('close');
         close.type = 'button';
         close.setAttribute('aria-label', 'Cerrar');
         close.addEventListener('click', () => done(null));
@@ -313,6 +327,7 @@
       box.append(title, grid, message, actions);
       root.append(box);
       document.body.append(root);
+      app.inert = true;
       document.documentElement.classList.add('hp-open');
       paint();
     });

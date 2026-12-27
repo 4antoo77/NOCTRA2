@@ -54,6 +54,11 @@
      finally{syncing=null;}
    })();return syncing;
  }
+ // La primera vez espera (como mucho ms) a que llegue el avance guardado en el servidor.
+ function ready(ms=1500){
+   if(lastSync)return Promise.resolve();
+   return Promise.race([syncFromServer(),new Promise(done=>setTimeout(done,ms))]);
+ }
  function sendEvent(type,media,errorCode='',keepalive=false){
    const send=api();if(!send||!media?.fileId)return;
    void send('/api/watch/event',{method:'POST',keepalive,body:{type,mediaId:mediaId(media),...(type==='error'?{errorCode}:{})}}).catch(e=>console.warn('ANTOO: no se pudo registrar la actividad.',e));
@@ -62,6 +67,10 @@
    return read().find(x=>String(x.fileId)===String(fileId));
  }
  function getResumeAt(media){return Number(progressEntry(media?.fileId)?.position)||0;}
+ // Avance guardado de un título: {position, duration, updated} o nada.
+ const entry=media=>progressEntry(media?.fileId)||null;
+ // Todo lo empezado, primero lo más reciente.
+ const entries=()=>read().sort((a,b)=>Number(b.updated)-Number(a.updated));
  function progressElement(media,className='noctra-item-progress'){
    const entry=progressEntry(media?.fileId);
    if(!entry)return null;
@@ -81,12 +90,12 @@
      if(track)card.querySelector('.poster')?.append(track);
      card.querySelector('.noctra-seen-badge')?.remove();
      if(window.noctraCloud?.isWatched?.({fileId:card.dataset.fileId})){
-       const b=document.createElement('span');b.className='noctra-seen-badge';b.textContent='✓ Visto';
+       const b=document.createElement('span');b.className='noctra-seen-badge';b.innerHTML=window.antooUI.icon('check')+'<span>Visto</span>';
        card.querySelector('.poster')?.append(b);
      }
    });
  }
- function render(){decorateCards();}
+ function render(){decorateCards();document.dispatchEvent(new CustomEvent('noctra:progress-changed'));}
  function setQueue(items,current,name,season){
    const index=items.findIndex(m=>String(m.fileId)===String(current?.fileId));
    queue=index<0?null:{items,index,name,season};
@@ -167,9 +176,11 @@
    if(remote)void api()?.('/api/watch/progress',{method:'POST',body:{mediaId:'gdrive-'+id,remove:true}}).catch(e=>console.warn('ANTOO: no se pudo quitar el progreso.',e));
  }
  window.addEventListener('pagehide',()=>save(true));
- window.noctraWatchState={render,decorateCards,clearProgress,progressElement,getResumeAt,getNext,playNext:next,setQueue,attach,detach,syncFromServer,readPlayerMetrics,reportError(media,code='PLAYER_ERROR'){sendEvent('error',media,code);},resume(media){
-   const item=read().find(x=>String(x.fileId)===String(media?.fileId));
-   if(media)window.noctraCloud?.play(media,{resumeAt:Number(item?.position)||0});
+ window.noctraWatchState={entry,entries,ready,render,decorateCards,clearProgress,progressElement,getResumeAt,getNext,playNext:next,setQueue,attach,detach,syncFromServer,readPlayerMetrics,reportError(media,code='PLAYER_ERROR'){sendEvent('error',media,code);},resume(media){
+   if(!media)return;
+   const options={resumeAt:getResumeAt(media)};
+   if(media.seriesName&&window.noctraSeries)window.noctraSeries.play(media,options);
+   else window.noctraCloud?.play(media,options);
  }};
  decorateCards();
 })();

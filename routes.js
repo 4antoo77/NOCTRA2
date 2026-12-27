@@ -29,20 +29,30 @@
  const seasonPath=(name,items,key)=>seriesBase(name,items)+'/temporada/'+encodeURIComponent(String(key));
  const episodePath=(m,name,items,key)=>seasonPath(name,items,key)+
    '/episodio/'+slug(m.episodeTitle||m.title)+'--'+hash(m.fileId||m.id||m.title);
+ const layer=path=>path.startsWith('/peliculas/')||path.startsWith('/series/');
+ const sectionPath=()=>page==='list'?'/mi-lista':page!=='library'?'/':window.noctraMediaCategory==='series'?'/series':'/peliculas';
+ // Abrir una ficha o una serie añade un paso al historial, así «Atrás» la cierra y deja la sección como estaba.
  function navigate(path,replace=false){
    if(restoring||!path||addPrefix(path)===location.pathname)return;
-   try{history[replace?'replaceState':'pushState']({antoo:true},'',addPrefix(path));}catch{}
+   const state=replace?history.state:{antoo:true,under:layer(path)};
+   try{history[replace?'replaceState':'pushState'](state,'',addPrefix(path));}catch{}
  }
- const sections={home:'/',library:'/peliculas',list:'/mi-lista'};
- function section(page,media){
-   const path=page==='library'&&media==='series'?'/series':sections[page]||'/';
-   navigate(path);
+ function section(){navigate(sectionPath());}
+ // Volver al paso anterior; quien llegó con un enlace directo no lo tiene y se queda en la sección.
+ function back(dialog){
+   if(layer(currentPath())&&history.state?.under)return history.back();
+   if(dialog?.open)dialog.close();
+   if(layer(currentPath()))navigate(sectionPath(),true);
  }
- function selectMedia(kind){
-   const tab=document.querySelector('.media-tabs [data-kind="'+kind+'"]');
-   if(tab)tab.click();
-   else if(typeof window.noctraShowLibrary==='function')window.noctraShowLibrary();
- }
+ // El reproductor también es un paso: «Atrás» lo cierra sin salir de la ficha.
+ const player=document.getElementById('player');
+ let retiring=false;
+ new MutationObserver(()=>{
+   if(player.open){if(!history.state?.player)try{history.pushState({...history.state,player:true},'',location.href);}catch{}}
+   else if(history.state?.player){retiring=true;history.back();}
+ }).observe(player,{attributes:true,attributeFilter:['open']});
+ // Al recargar con algo puesto, el paso del reproductor ya no tiene sentido.
+ if(history.state?.player){retiring=true;history.back();}
  const catalog=()=>[
    ...(window.noctraCloud?.movies||[]),
    ...((window.noctraCloud?.user?.role==='admin'&&typeof movies!=='undefined')?movies:[]),
@@ -86,7 +96,7 @@
  function safeDecodeURI(value){
    try{return decodeURI(value);}catch{return String(value||'/');}
  }
- function restore(){
+ function restore(first=false){
    if(!ready||restoring||document.body.classList.contains('auth-locked'))return;
    restoring=true;
    try{
@@ -96,12 +106,15 @@
      closeDialogs();
      const mode=movieRoute?'movies':seriesRoute||path==='/series'?'series':'movies';
      const sectionName=path==='/mi-lista'?'list':path==='/'?'home':'library';
-     if(typeof setPage==='function')setPage(sectionName);
-     if(sectionName==='library'||movieRoute||seriesRoute)selectMedia(mode);
+     // Una ficha se abre encima de la sección que ya se ve; solo un enlace directo elige cuál queda debajo.
+     if(first||(!layer(path)&&addPrefix(path)!==addPrefix(sectionPath()))){
+       window.noctraSetCategory?.(mode);
+       setPage(sectionName);
+     }
      if(movieRoute){
        const m=findHash(path,'movie');
-       if(m&&typeof openDetail==='function')openDetail(m);
-       else if(typeof toast==='function')toast('Esa película no está disponible en tu catálogo.');
+       if(m)openDetail(m);
+       else toast('Esa película no está disponible en tu catálogo');
      }else if(seriesRoute){
        const match=findHash(path,'series');
        if(match&&typeof window.noctraOpenEpisodes==='function'){
@@ -109,7 +122,7 @@
          const season=tail.match(/^\/temporada\/([^/]+)/)?.[1]||null;
          window.noctraOpenEpisodes(match.name,match.items,season);
          if(tail.includes('/episodio/'))requestAnimationFrame(()=>markEpisode(addPrefix(path)));
-       }else if(typeof toast==='function')toast('Esa serie no está disponible en tu catálogo.');
+       }else toast('Esa serie no está disponible en tu catálogo');
      }
    }catch(e){console.warn('ANTOO route:',e);}
    finally{restoring=false;}
@@ -123,30 +136,31 @@
    section,
    detail(m){if(m&&!m.seriesName)navigate(movieBase(m));},
    series(name,items){navigate(seriesBase(name,items));},
-   season(name,items,key){navigate(seasonPath(name,items,key));},
-   episode(m,name,items,key){navigate(episodePath(m,name,items,key));},
-   onCatalogReady(){installCloseHandlers();if(!ready){ready=true;restore();}},
+   // Cambiar de temporada o de episodio no suma pasos al historial.
+   season(name,items,key){navigate(seasonPath(name,items,key),layer(currentPath()));},
+   episode(m,name,items,key){navigate(episodePath(m,name,items,key),layer(currentPath()));},
+   back,
+   onCatalogReady(){installCloseHandlers();if(!ready){ready=true;restore(true);}},
    restore
  };
  window.antooRoutes=api;
- window.addEventListener('popstate',restore);
+ window.addEventListener('popstate',()=>{
+   // El reproductor retiró su propio paso al cerrarse: no hay nada que mover.
+   if(retiring){retiring=false;return;}
+   if(player.open&&!history.state?.player){player.close();return;}
+   restore();
+ });
  // Details already exist at startup; the episodes dialog is created on login.
  function installCloseHandlers(){
  for(const id of ['details','episodes-dialog']){
    const dlg=document.getElementById(id);
    if(!dlg||dlg.dataset.antooRoutesCloseBound)continue;
    dlg.dataset.antooRoutesCloseBound='yes';
-   dlg.addEventListener('close',()=>{
-     setTimeout(()=>{
-       if(restoring||document.getElementById('player')?.open||
-          document.getElementById('details')?.open||
-          document.getElementById('episodes-dialog')?.open)return;
-       if(id==='details'&&currentPath().startsWith('/peliculas/'))
-         navigate('/peliculas');
-       if(id==='episodes-dialog'&&currentPath().startsWith('/series/'))
-         navigate('/series');
-     },80);
-   });
+   // Escape hace lo mismo que el botón Volver.
+   dlg.addEventListener('cancel',e=>{if(e.target===dlg){e.preventDefault();back(dlg);}});
+   dlg.addEventListener('close',()=>setTimeout(()=>{
+     if(!restoring&&!document.querySelector('#player[open],#details[open],#episodes-dialog[open]')&&layer(currentPath()))back();
+   },80));
  }
  }
  installCloseHandlers();

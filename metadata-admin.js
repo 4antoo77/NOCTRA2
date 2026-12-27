@@ -9,7 +9,7 @@ const clean=s=>String(s||'').replace(/\.(mkv|mp4|avi|mov|webm|m4v|ts)$/i,'').rep
 function mount(target,api,request){
  if(!target||api?.user?.role!=='admin')return;
  if(target.firstChild){target.noctraRefresh?.();target.noctraQueue?.();return;}
- const box=el('div','noctra-meta-editor'),msg=el('p','admin-note','NOCTRA2 completa las fichas automáticamente. Selecciona una película únicamente si necesitas corregirla.');
+ const box=el('div','noctra-meta-editor'),msg=el('p','admin-note','Las fichas se completan solas. Elige un título únicamente si necesitas corregirlo.');
  const progress=el('div','noctra-meta-progress','Comprobando metadatos automáticos…');
  const retryBtn=el('button','secondary','Reintentar detección');retryBtn.type='button';
  const syncBtn=el('button','secondary','Actualizar pendientes');syncBtn.type='button';
@@ -25,7 +25,7 @@ function mount(target,api,request){
  pickerTrigger.setAttribute('aria-expanded','false');
  pickerTrigger.setAttribute('aria-label','Elegir película o serie');
  const pickerText=el('span','noctra-meta-picker-selected','Seleccionar título');
- const pickerArrow=el('span','noctra-meta-picker-chevron','⌄');pickerArrow.setAttribute('aria-hidden','true');
+ const pickerArrow=el('span','noctra-meta-picker-chevron');pickerArrow.innerHTML=window.antooUI.icon('down');
  pickerTrigger.append(pickerText,pickerArrow);
  const pickerOptions=el('div','noctra-meta-picker-options');
  pickerOptions.id='noctra-meta-options';pickerOptions.setAttribute('role','listbox');
@@ -37,14 +37,12 @@ function mount(target,api,request){
  function closePicker(focus=false){
    pickerOpen=false;pickerOptions.hidden=true;
    pickerTrigger.setAttribute('aria-expanded','false');
-   pickerArrow.textContent='⌄';
    if(focus)pickerTrigger.focus();
  }
  function openPicker(){
    if(!picker.options.length||!picker.value)return;
    pickerOpen=true;pickerOptions.hidden=false;
    pickerTrigger.setAttribute('aria-expanded','true');
-   pickerArrow.textContent='⌃';
    const selected=pickerOptions.querySelector('[aria-selected="true"]');
    selected?.scrollIntoView({block:'nearest'});
  }
@@ -196,7 +194,7 @@ function mount(target,api,request){
  function queueDone(){
    const left=queueList.children.length;
    queueCount.textContent=left?left+' pendiente'+(left===1?'':'s'):'';
-   if(!left){queueList.append(el('p','admin-note','No quedan títulos por revisar. 🎉'));}
+   if(!left){queueList.append(el('p','admin-note','No quedan títulos por revisar'));}
  }
  let queueLoading=false;
  async function loadQueue(){
@@ -249,8 +247,8 @@ function mount(target,api,request){
    const displayed=items.filter(x=>(!term||norm(x.name).includes(term))&&(!onlyReview.checked||x.movie.metadataStatus==='review'));
    if(!displayed.length){picker.add(new Option('No hay títulos con esos filtros',''));syncPickerUI();form.hidden=true;current=null;status('No hay títulos con esos filtros.');return;}
    for(const x of displayed){
-     const flag=x.movie.metadataStatus==='auto'?'✓ ':x.movie.metadataStatus==='manual'?'✎ ':x.movie.metadataStatus==='review'?'⚠ ':'○ ';
-     picker.add(new Option(flag+(x.type==='tv'?'Serie: ':'Película: ')+x.name,x.key));
+     const state={auto:'',manual:' · corregida a mano',review:' · por revisar'}[x.movie.metadataStatus]??' · sin ficha';
+     picker.add(new Option(x.name+(x.type==='tv'?' (serie)':'')+state,x.key));
    }
    picker.value=displayed.some(x=>x.key===previous)?previous:(displayed.find(x=>x.movie.metadataStatus==='review')||displayed[0]).key;
    syncPickerUI();

@@ -55,9 +55,10 @@
  function parse(text,name){
    return /\.(ass|ssa)$/i.test(name)?parseAss(text):parseSrtVtt(text);
  }
- function create(player,frame,dialog){
+ // Con onText, el texto se entrega a quien llama y no se dibuja aquí.
+ function create(player,frame,dialog,{onText=null}={}){
    if(!player||!frame||!dialog)return {destroy(){},status(){return 'Motor no disponible'}};
-   let disposed=false,hook=null,decoderHook=null,rendered=0,decoded=0,lastEnd=0,mode='native',external=null;
+   let delay=0,disposed=false,hook=null,decoderHook=null,rendered=0,decoded=0,lastEnd=0,mode='native',external=null;
    let nativeCues=[];
    let hasTriedResync=false,recoveryState='',firstCheck=Date.now();
    const overlay=document.createElement('div');
@@ -66,12 +67,14 @@
    overlay.setAttribute('aria-hidden','true');
    overlay.hidden=true;
    function mount(){
+     if(onText)return;
      // Las capas ASS de libmedia son hijas directas de frame.
      if(overlay.parentNode!==frame)frame.appendChild(overlay);
    }
    function hide(){
      overlay.hidden=true;
      overlay.textContent='';
+     onText?.('');
      if(mode!=='external')frame.classList.remove('antoo-av-captions-mirrored');
    }
    function show(text){
@@ -79,6 +82,7 @@
      mount();
      overlay.textContent=text;
      overlay.hidden=false;
+     if(onText){onText(text);return;}
      frame.classList.add('antoo-av-captions-mirrored');
    }
    function clock(){
@@ -125,7 +129,7 @@
        if(!nativeCues.some(c=>Math.abs(c.start-start)<.04&&c.text===subtitle))
          nativeCues.push({start,end,text:subtitle});
      }
-     if(Number.isFinite(now))nativeCues=nativeCues.filter(c=>c.end>=now-6).slice(-150);
+     if(Number.isFinite(now))nativeCues=nativeCues.filter(c=>c.end>=now-6-Math.max(0,delay)).slice(-150);
    }
    function unhookDecoder(){
      if(decoderHook&&decoderHook.decoder?.options?.onReceiveSubtitle===decoderHook.wrapped)
@@ -147,7 +151,7 @@
      decoderHook={decoder,original,wrapped};
    }
    function displayDecoded(){
-     const t=clock();if(!Number.isFinite(t))return;
+     const t=clock()-delay;if(!Number.isFinite(t))return;
      nativeCues=nativeCues.filter(c=>c.end>=t-5);
      const active=nativeCues.filter(c=>t>=c.start-.15&&t<c.end);
      if(active.length){
@@ -176,8 +180,8 @@
            const end=Number(event?.End);
            // AssRender transforma End de milisegundos a segundos al renderizar.
            const secs=typeof event?.End==='bigint'||end>1e6?end/1000:end;
-           if(text){
-             rendered++;
+           if(text)rendered++;
+           if(text&&!delay){
              lastEnd=Number.isFinite(secs)?secs:clock()+4;
              show(text);
            }
@@ -230,6 +234,7 @@
    install();
    const instance={
      clear(){lastEnd=0;nativeCues=[];hide();},
+     setDelay(seconds){delay=Number(seconds)||0;},
      useNative(){
        external=null;mode='native';lastEnd=0;nativeCues=[];hide();
      },
@@ -284,6 +289,7 @@
    create,
    status:p=>sessions.get(p)?.status()||'',
    clear:p=>sessions.get(p)?.clear(),
+   setDelay:(p,s)=>sessions.get(p)?.setDelay(s),
    useNative:p=>sessions.get(p)?.useNative(),
    setEnabled:(p,on)=>sessions.get(p)?.setEnabled(on),
    loadFile:(p,f)=>sessions.get(p)?.loadFile(f),

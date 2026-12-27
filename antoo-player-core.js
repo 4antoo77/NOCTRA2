@@ -6,12 +6,12 @@
   'use strict';
 
   const ASPECT_MODES = Object.freeze([
-    { id: 'contain', label: 'Original (ajustar)', shortLabel: 'Original' },
-    { id: 'cover', label: 'Rellenar pantalla (zoom)', shortLabel: 'Rellenar' },
-    { id: 'fill', label: 'Estirar a pantalla completa', shortLabel: 'Estirar' },
-    { id: '16:9', label: '16:9 panorámico', shortLabel: '16:9' },
-    { id: '21:9', label: '21:9 cine', shortLabel: '21:9' },
-    { id: '4:3', label: '4:3 clásico', shortLabel: '4:3' }
+    { id: 'contain', label: 'Original', shortLabel: 'Original' },
+    { id: 'cover', label: 'Rellenar la pantalla', shortLabel: 'Rellenar' },
+    { id: 'fill', label: 'Estirar', shortLabel: 'Estirar' },
+    { id: '16:9', label: '16:9, televisión', shortLabel: '16:9' },
+    { id: '21:9', label: '21:9, cine', shortLabel: '21:9' },
+    { id: '4:3', label: '4:3, clásico', shortLabel: '4:3' }
   ]);
 
   const SPEED_OPTIONS = Object.freeze([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
@@ -25,11 +25,19 @@
     { value: -1, label: 'Al terminar este video' }
   ]);
 
+  // Los tres motores, con el nombre que ve quien usa la página (los técnicos solo salen en la consola).
   const ENGINE_LABELS = Object.freeze({
-    auto: 'Automático (recomendado)',
-    native: 'Nativo HTML5 (aceleración hardware)',
-    movi: 'Movi MKV (multipista)',
-    avplayer: 'AVPlayer WASM (códecs avanzados)'
+    auto: 'Automático',
+    native: 'Estándar',
+    movi: 'Para MKV',
+    avplayer: 'Compatible'
+  });
+
+  const ENGINE_NOTES = Object.freeze({
+    auto: 'Elige el mejor para cada archivo',
+    native: 'El del navegador, gasta menos batería',
+    movi: 'Permite cambiar audio y subtítulos del archivo',
+    avplayer: 'Para archivos que no abren con los demás'
   });
 
   const SUBTITLE_SIZES = Object.freeze([
@@ -506,11 +514,97 @@
     };
   }
 
+  // ── Textos en español para los controles ──
+  const decimal = (value) => String(Math.round(Number(value) * 100) / 100).replace('.', ',');
+  const plain = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+  function formatRate(rate) {
+    const value = Number(rate) || 1;
+    return value === 1 ? 'Normal' : `${decimal(value)}×`;
+  }
+
+  function formatOffset(seconds) {
+    const value = Math.round((Number(seconds) || 0) * 100) / 100;
+    if (!value) return 'Sin ajuste';
+    return `${decimal(Math.abs(value))} s ${value > 0 ? 'más tarde' : 'antes'}`;
+  }
+
+  function formatLength(minutes) {
+    const total = Math.round(Number(minutes));
+    if (!(total > 0)) return '';
+    if (total < 60) return `${total} min`;
+    return total % 60 ? `${Math.floor(total / 60)} h ${total % 60} min` : `${total / 60} h`;
+  }
+
+  function languageName(code, locale = 'es') {
+    const clean = String(code || '').trim().toLowerCase();
+    if (!clean || /^(und|unk|mul|mis|zxx)$/.test(clean)) return '';
+    try {
+      const name = new Intl.DisplayNames([locale], { type: 'language', fallback: 'none' }).of(clean);
+      if (name) return name.charAt(0).toUpperCase() + name.slice(1);
+    } catch {}
+    return clean.toUpperCase();
+  }
+
+  const AUDIO_CODECS = { ac3: 'Dolby Digital', eac3: 'Dolby Digital Plus', truehd: 'Dolby TrueHD', dts: 'DTS', dca: 'DTS', aac: 'AAC', mp3: 'MP3', opus: 'Opus', flac: 'FLAC', vorbis: 'Vorbis' };
+  const CHANNELS = { 1: 'Mono', 2: 'Estéreo', 6: '5.1', 8: '7.1' };
+
+  // «spa» + «Latino» + ac3 + 6 canales → { label: 'Español · Latino', note: 'Dolby Digital · 5.1' }
+  function describeTrack(track, index = 0, kind = 'audio') {
+    const title = String(track?.title || track?.label || track?.name || '').trim();
+    const code = track?.language || track?.lang || '';
+    const language = languageName(code);
+    const codec = String(track?.codec || '').trim().toLowerCase();
+    const sameName = title && [language, languageName(code, 'en'), String(code)].some(name => name && plain(name) === plain(title));
+    let label = `${kind === 'audio' ? 'Audio' : 'Subtítulos'} ${index + 1}`;
+    if (language && title && !sameName) label = plain(title).includes(plain(language)) ? title : `${language} · ${title}`;
+    else if (language || title) label = language || title;
+    const note = [];
+    if (kind === 'audio') {
+      const codecName = Object.entries(AUDIO_CODECS).find(([key]) => codec.replace(/[^a-z0-9]/g, '').startsWith(key));
+      const channels = CHANNELS[Number(track?.channels)] || (Number(track?.channels) > 0 ? `${Number(track.channels)} canales` : '');
+      if (codecName) note.push(codecName[1]);
+      if (channels && !label.includes(channels)) note.push(channels);
+    } else {
+      if (track?.forced) note.push('Solo diálogos en otro idioma');
+      if (isImageSubtitle(track)) note.push('En imagen, sin cambio de estilo');
+    }
+    return { label, note: note.join(' · ') };
+  }
+
+  function isImageSubtitle(track) {
+    return track?.subtitleType === 'image' || /pgs|dvd_?sub|vobsub|dvb_?sub/i.test(String(track?.codec || ''));
+  }
+
+  // ── Movimiento por el video ──
+  // Los saltos seguidos en la misma dirección se suman: tres toques de 10 s son un solo salto de 30 s.
+  function accumulateSeek(previous, delta, now, position, duration, windowMs = 700) {
+    const direction = delta < 0 ? -1 : 1;
+    const chained = Boolean(previous) && previous.direction === direction && now - previous.at < windowMs;
+    const base = chained ? previous.base : Number(position) || 0;
+    const total = chained ? previous.total + delta : delta;
+    return { direction, base, total, at: now, target: clampSeek(base + total, duration) };
+  }
+
+  // Segundos que recorre un dedo de lado a lado: de 1 minuto en un corto a 4 en una película larga.
+  function swipeSpan(duration) {
+    return Math.max(60, Math.min(240, (Number(duration) || 0) * 0.06));
+  }
+
+  // Altura de la franja negra que queda bajo la imagen; los subtítulos se apoyan en su borde.
+  function computeLetterbox(mode, boxW, boxH, mediaW = 0, mediaH = 0) {
+    if (mode === 'cover' || mode === 'fill' || !(boxW > 0) || !(boxH > 0)) return 0;
+    const fixed = { '16:9': 16 / 9, '21:9': 21 / 9, '4:3': 4 / 3 }[mode];
+    const ratio = fixed || (mediaW > 0 && mediaH > 0 ? mediaW / mediaH : 16 / 9);
+    return Math.max(0, Math.round((boxH - Math.min(boxH, boxW / ratio)) / 2));
+  }
+
   const api = Object.freeze({
     ASPECT_MODES,
     SPEED_OPTIONS,
     SLEEP_OPTIONS,
     ENGINE_LABELS,
+    ENGINE_NOTES,
     SUBTITLE_SIZES,
     SUBTITLE_THEMES,
     SUBTITLE_POSITIONS,
@@ -531,7 +625,16 @@
     computeGestureDelta,
     computeAspectStyle,
     computeBoostedVolume,
-    computeSubtitleStyleSpec
+    computeSubtitleStyleSpec,
+    formatRate,
+    formatOffset,
+    formatLength,
+    languageName,
+    describeTrack,
+    isImageSubtitle,
+    accumulateSeek,
+    swipeSpan,
+    computeLetterbox
   });
 
   if (globalScope) globalScope.antooPlayerCore = api;

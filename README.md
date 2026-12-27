@@ -14,8 +14,10 @@ Sitio web de **ANTOO** (`https://antooserver.win/`) y su plataforma privada de p
 | --- | --- |
 | `index.html`, `assets/` | Página principal de ANTOO (+ fuentes locales, íconos, `sw-register.js`) |
 | `antoopelis/index.html` | Aplicación ANTOO (se activa tras iniciar sesión; `auth.js` carga el resto) |
+| `antoo-ui.css`, `antoo-ui.js` | Base de la interfaz: colores, tamaños, íconos, botones y páginas a pantalla completa |
+| `antoo-admin.css` | Estilos del panel de administración |
 | `auth.js`, `app.js`, `drive.js`, `hbo-ui.js`, `watch-state.js`… | Lógica de la aplicación |
-| `profiles.js`, `ux.js` | Perfiles («¿Quién está viendo?») y mejoras de interfaz (búsqueda, vista previa, apariencia…) |
+| `profiles.js`, `ux.js` | Perfiles («¿Quién está viendo?»), búsqueda, vista previa y tamaño de letra |
 | `antoo-universal-player.*`, `antoo-player-core.js`, `avplayer-*` | Reproductor y motores |
 | `sw.js` | Service Worker (PWA, caché sin conexión) |
 | `backend/src/index.js` | Router del Worker |
@@ -163,4 +165,4 @@ Notas honestas: «Saltar intro» salta un tiempo fijo porque los archivos no tra
 - **«Últimas añadidas» no cambia el orden:** las fechas se conservan desde la última publicación; los títulos que ya estaban publicados comparten fecha y solo los nuevos aparecen primero.
 - **Sin películas:** como administrador, conecta Drive, sincroniza y *Publicar catálogo actual*.
 - **Cambié algo y no se ve:** ejecuta `npm run stamp`, confirma y publica; el Service Worker usa red primero, así que basta recargar.
-- **Dos reproductores en el repo:** `avplayer-*` **no es código viejo**: es el tercer motor (AVPlayer/WASM) que usa el reproductor universal como último respaldo para MKV y códecs difíciles. `prueba-reproductor.html` es una página de pruebas del reproductor (no se incluye en `dist/`).
+- **Dos reproductores en el repo:** `avplayer-main.js` y `avplayer-captions.js` **no son código viejo**: son el tercer motor (AVPlayer/WASM) que usa el reproductor universal como último respaldo para MKV y códecs difíciles. Los demás `avplayer-*` son los mandos antiguos de ese motor y ya no se cargan. `prueba-reproductor.html` es una página de pruebas del reproductor (no se incluye en `dist/`).

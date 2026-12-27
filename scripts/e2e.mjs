@@ -13,7 +13,7 @@ import { createD1 } from '../tests/helpers/d1.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 3171;
+const PORT = Number(process.env.E2E_PORT) || 3171;
 const SITE = process.env.E2E_HOST ? `http://${process.env.E2E_HOST}:${PORT}` : `http://localhost:${PORT}`;
 const API = 'https://noctra2-api.anthony-carias2.workers.dev';
 
@@ -216,6 +216,10 @@ async function axeViolations() {
 const axeStep = (name, extra) =>
   step('accesibilidad: ' + name, async () => {
     if (extra) await extra();
+    // Una ventana a medio aparecer tiene menos contraste: antes se espera a que acaben las animaciones.
+    await page.evaluate(() =>
+      Promise.race([Promise.allSettled(document.getAnimations().map(a => a.finished)), new Promise(r => setTimeout(r, 1000))])
+    );
     const v = await axeViolations();
     if (process.env.E2E_AXE_VERBOSE && v.length) console.log(JSON.stringify(v, null, 1));
     assert.deepEqual(
@@ -293,7 +297,7 @@ await step('recargar mantiene la sesión', async () => {
 });
 await step('administrador: recargar en Series mantiene las series', async () => {
   await page.evaluate(() => document.querySelector('button.nav[data-page="library"]')?.click());
-  await page.evaluate(() => document.querySelector('.media-tabs [data-kind="series"]')?.click());
+  await page.evaluate(() => document.querySelector('.nav[data-kind="series"]')?.click());
   await page.waitForSelector('#real-grid .movie-card');
   for (let i = 0; i < 2; i++) {
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -308,7 +312,7 @@ await step('administrador: recargar en Series mantiene las series', async () => 
     const state = await page.evaluate(() => ({
       empty: !document.getElementById('empty')?.hidden,
       cards: document.querySelectorAll('#real-grid .movie-card').length,
-      msg: document.querySelector('#empty h3')?.textContent
+      msg: document.querySelector('#empty h2')?.textContent
     }));
     assert.equal(state.empty, false, 'admin recarga ' + (i + 1) + ': «' + state.msg + '»');
     assert.ok(state.cards > 0);
@@ -593,6 +597,7 @@ await step('sin opción de tema; tamaño de letra y portadas con su color desde 
   assert.ok(near(rail), 'portada de la fila con color cambiado : ' + rail);
   await shot('12c-rails');
   await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForSelector('.hero .abyss-hero-backdrop'); // la portada aparece cuando su imagen ya está lista
   const heroBox = await page.locator('.hero .abyss-hero-backdrop').first().boundingBox();
   const heroColor = await colorAt(heroBox.x + heroBox.width * 0.85, heroBox.y + heroBox.height * 0.4);
   assert.ok(purple(heroColor), 'imagen del carrusel principal con color cambiado : ' + heroColor);
@@ -657,7 +662,7 @@ await step('al recargar en Series se siguen viendo las series (sin «No hay tít
   await page.evaluate(() => document.querySelector('button.nav[data-page="library"]')?.click());
   // Un género elegido en Películas no debe arrastrarse a Series (ni antes ni después de recargar).
   await page.evaluate(() => document.querySelector('#filters [data-genre="Acción"]')?.click());
-  await page.evaluate(() => document.querySelector('.media-tabs [data-kind="series"]')?.click());
+  await page.evaluate(() => document.querySelector('.nav[data-kind="series"]')?.click());
   await page.waitForSelector('#real-grid .movie-card');
   assert.match(await page.evaluate(() => location.pathname), /\/series$/);
   // Cambiar el orden dentro de Series no debe vaciar la lista.
@@ -702,13 +707,13 @@ await step('al recargar en Series se siguen viendo las series (sin «No hay tít
       empty: !document.getElementById('empty')?.hidden,
       cards: document.querySelectorAll('#real-grid .movie-card').length,
       path: location.pathname,
-      msg: document.querySelector('#empty h3')?.textContent
+      msg: document.querySelector('#empty h2')?.textContent
     }));
     assert.equal(state.empty, false, 'redirección 404: aparece «' + state.msg + '» en ' + state.path);
     assert.ok(state.cards > 0);
   }
   // Al volver a Películas se recupera el género de Películas.
-  await page.evaluate(() => document.querySelector('.media-tabs [data-kind="movies"]')?.click());
+  await page.evaluate(() => document.querySelector('.nav[data-kind="movies"]')?.click());
   await page.waitForFunction(
     () => document.querySelector('#filters [data-genre="Acción"]')?.classList.contains('selected'),
     null,
@@ -720,7 +725,7 @@ await step('al recargar en Series se siguen viendo las series (sin «No hay tít
 });
 await step('los episodios se pueden marcar como vistos', async () => {
   await page.evaluate(() => document.querySelector('button.nav[data-page="library"]')?.click());
-  await page.evaluate(() => document.querySelector('.media-tabs [data-kind="series"]')?.click());
+  await page.evaluate(() => document.querySelector('.nav[data-kind="series"]')?.click());
   await page.waitForSelector('#real-grid .movie-card');
   await page.click('#real-grid .movie-card');
   await page.waitForSelector('#episodes-dialog[open] .noctra-episode-seen');
@@ -936,7 +941,7 @@ await cstep('recargar mantiene la sesión gracias a la cookie', async () => {
 });
 await cstep('con sesión por cookie, recargar en Series mantiene las series', async () => {
   await cpage.evaluate(() => document.querySelector('button.nav[data-page="library"]')?.click());
-  await cpage.evaluate(() => document.querySelector('.media-tabs [data-kind="series"]')?.click());
+  await cpage.evaluate(() => document.querySelector('.nav[data-kind="series"]')?.click());
   await cpage.waitForSelector('#real-grid .movie-card');
   for (let i = 0; i < 2; i++) {
     await cpage.reload({ waitUntil: 'domcontentloaded' });
@@ -951,7 +956,7 @@ await cstep('con sesión por cookie, recargar en Series mantiene las series', as
     const state = await cpage.evaluate(() => ({
       empty: !document.getElementById('empty')?.hidden,
       cards: document.querySelectorAll('#real-grid .movie-card').length,
-      msg: document.querySelector('#empty h3')?.textContent,
+      msg: document.querySelector('#empty h2')?.textContent,
       path: location.pathname,
       cat: window.noctraMediaCategory
     }));

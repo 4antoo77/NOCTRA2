@@ -1,282 +1,472 @@
 'use strict';
+/* ANTOO · Catálogo: secciones, búsqueda, filtros, portada del inicio y ficha de cada película.
+ * Es un guion clásico: sus funciones y variables son globales y las usan drive.js, ux.js y routes.js. */
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const KEY='noctra.catalog.v1';
-let movies=[],page='home',genre='Todas',editing=null,active=null,storageOK=true;
+let movies=[],page='home',editing=null,active=null,storageOK=true;
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function driveId(s){try{const u=new URL(s);if(u.protocol!=='https:'||u.hostname!=='drive.google.com')return null;const id=u.pathname.match(/^\/file\/d\/([\w-]+)(?:\/|$)/)?.[1]||(u.pathname==='/open'?u.searchParams.get('id'):null);return id&&/^[\w-]{10,}$/.test(id)?id:null;}catch{return null;}}
 // Búsqueda: ignora tildes y mayúsculas; cada palabra debe aparecer en el título, género, año o (si tiene 4+ letras) la sinopsis.
 function searchNorm(s){return String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');}
-function matchesTerm(m,term){
- const words=searchNorm(term).split(/\s+/).filter(Boolean);
+const searchWords=term=>searchNorm(term).split(/\s+/).filter(Boolean);
+// El texto de cada título se prepara una vez, y se rehace solo si cambian sus datos: así escribir va fluido con miles de títulos.
+const searchable=new WeakMap();
+function matchesWords(m,words){
  if(!words.length)return true;
- const head=searchNorm([m.title,m.seriesTitle,m.seriesName,m.episodeTitle,m.genre,m.year].filter(Boolean).join(' '));
- const full=head+' '+searchNorm(m.description||'');
- return words.every(w=>(w.length>=4?full:head).includes(w));
+ const title=[m.title,m.seriesTitle,m.seriesName,m.episodeTitle,m.genre,m.year].filter(Boolean).join(' '),plot=m.description||'';
+ let text=searchable.get(m);
+ if(!text||text.title!==title||text.plot!==plot){
+  const head=searchNorm(title);
+  searchable.set(m,text={title,plot,head,full:head+' '+searchNorm(plot)});
+ }
+ return words.every(w=>(w.length>=4?text.full:text.head).includes(w));
 }
-window.antooMatch=matchesTerm;
+window.antooMatch=(m,term)=>matchesWords(m,searchWords(term));
 function posterURL(s){if(!s)return '';try{const u=new URL(s);if(u.protocol!=='https:')return '';if(u.hostname==='image.tmdb.org'){const p=u.pathname.split('/');if(p[1]==='t'&&p[2]==='p'&&['w','h'].includes(p[3]?.[0])&&Number.isFinite(Number(p[3].slice(1))))p[3]='w780';u.pathname=p.join('/');}return u.href;}catch{return '';}}
 window.antooPosterHD=posterURL;
 function validMovie(m){return m&&typeof m.id==='string'&&typeof m.title==='string'&&m.title.trim()&&m.title.length<=100&&driveId(m.drive)&&Array.isArray(m.variants)&&m.variants.length<=8&&m.variants.every(v=>v&&typeof v.label==='string'&&v.label.length<=40&&driveId(v.url));}
-try{const data=JSON.parse(localStorage.getItem(KEY)||'[]');if(!Array.isArray(data)||!data.every(validMovie))throw Error('catalog');movies=data;}catch{storageOK=false;setTimeout(()=>toast('No se pudo leer el catálogo guardado. Puedes importar una copia desde tu perfil.'),100);}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(movies));storageOK=true;return true;}catch{toast('El navegador no permite guardar. Exporta una copia desde tu perfil.');return false;}}
-function toast(s){$('#toast').textContent=s;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),5000);}
+try{const data=JSON.parse(localStorage.getItem(KEY)||'[]');if(!Array.isArray(data)||!data.every(validMovie))throw Error('catalog');movies=data;}catch{storageOK=false;setTimeout(()=>toast('No se pudo leer el catálogo guardado en este navegador'),100);}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(movies));storageOK=true;return true;}catch{toast('El navegador no permite guardar. Exporta una copia del catálogo');return false;}}
+// En la capa superior del navegador, para que se lea también con una ficha abierta.
+function toast(s){
+ const box=$('#toast');
+ try{box.popover='manual';if(box.matches(':popover-open'))box.hidePopover();box.showPopover();void box.offsetWidth;}catch{}
+ box.textContent=s;box.classList.add('show');
+ clearTimeout(toast.timer);
+ toast.timer=setTimeout(()=>{box.classList.remove('show');toast.timer=setTimeout(()=>{try{box.hidePopover();}catch{}},250);},4000);
+}
 function dialog(s){$(s).showModal();}
 $$('dialog').forEach(d=>{d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}});});
 $$('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
-function setPage(p){page=p;document.body.classList.toggle('library-mode',p!=='home');document.body.classList.toggle('antoo-home-page',p==='home');document.body.classList.toggle('antoo-section-page',p!=='home');$$('.nav').forEach(b=>b.classList.toggle('active',b.dataset.page===p));$('#section-title').textContent=p==='list'?'Mi lista':$('#search').value.trim()?'Resultados de búsqueda':window.noctraMediaCategory==='series'?'Series':'Películas';render();window.noctraWatchState?.render?.();window.scrollTo(0,0);window.antooRoutes?.section?.(p,p==='library'?'movies':window.noctraMediaCategory);if(p==='home')window.antooRefreshHomeCarousel?.();}
-$$('.nav').forEach(b=>b.onclick=()=>{if(b.dataset.page==='library')document.querySelector('.media-tabs [data-kind="movies"]')?.click();setPage(b.dataset.page);});
-$$('.brand').forEach(a=>a.onclick=e=>{e.preventDefault();setPage('home');});
-$('#explore').onclick=()=>$('#catalog').scrollIntoView({behavior:'smooth'});
-// The one shared search input now lives in the floating top navigation.
+
+/* ───────── Fichas ─────────
+ * Una ficha es una película {movie} o una serie entera {series:[episodios], name}. */
+
+// Todo lo que se puede ver: lo publicado y, para quien administra, lo añadido a mano y lo leído de Drive.
+function catalogItems(){
+ const admin=window.noctraCloud?.user?.role==='admin',seen=new Set();
+ return [...(window.noctraCloud?.movies||[]),...(admin?window.noctraScanLibrary||[]:[]),...(admin?movies:[])].filter(m=>{
+  const key=m.fileId||driveId(m.drive)||m.id;
+  return m.title&&!seen.has(key)&&seen.add(key);
+ });
+}
+function catalogEntries(){
+ const list=[],groups=new Map();
+ for(const m of catalogItems()){
+  if(!m.seriesName){list.push({movie:m});continue;}
+  if(!groups.has(m.seriesName)){groups.set(m.seriesName,{series:[],name:m.seriesName});list.push(groups.get(m.seriesName));}
+  groups.get(m.seriesName).series.push(m);
+ }
+ return list;
+}
+function entryInfo(entry){
+ if(entry.movie){
+  const m=entry.movie;
+  return {key:'m:'+(m.fileId||m.id),title:m.title,year:m.year,rating:Number(m.rating)||0,duration:m.duration,genre:(m.genre||'Otros').trim()||'Otros',
+   added:Number(m.added)||0,poster:m.poster,backdrop:m.backdrop,description:m.description,saved:Boolean(m.saved),watched:Boolean(m.watched)};
+ }
+ const items=entry.series,first=read=>items.map(read).find(Boolean);
+ return {key:'s:'+entry.name,title:first(m=>m.seriesTitle)||entry.name,year:first(m=>m.year),rating:Number(first(m=>Number(m.rating)>0&&m.rating))||0,
+  duration:first(m=>m.duration),genre:first(m=>m.genre&&m.genre!=='Otros'&&m.genre)||'Otros',added:Math.max(0,...items.map(m=>Number(m.added)||0)),
+  poster:first(m=>m.poster),backdrop:first(m=>m.backdrop),description:first(m=>m.description),
+  saved:items.some(m=>m.saved),watched:items.every(m=>m.watched)};
+}
+function openEntry(entry){
+ if(entry.series)window.noctraOpenEpisodes?.(entry.name||entry.series[0].seriesName,entry.series);
+ else openDetail(entry.movie);
+}
+window.antooCatalog={items:catalogItems,entries:catalogEntries,info:entryInfo,open:openEntry};
+
+/* ───────── Secciones: Inicio, Películas, Series y Mi lista ───────── */
+window.noctraMediaCategory='movies';
+const currentSection=()=>page!=='library'?page:window.noctraMediaCategory;
+window.noctraSetCategory=kind=>{window.noctraMediaCategory=kind==='series'?'series':'movies';};
+function paintNav(){
+ const here=currentSection();
+ for(const b of $$('.nav, .noctra-mobile-link')){
+  const target=b.dataset.mobilePage||b.dataset.kind||b.dataset.page,on=target===here;
+  b.classList.toggle('active',on);
+  on?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+ }
+ document.body.classList.toggle('hbo-view-list',here==='list');
+ document.body.classList.toggle('hbo-view-series',here==='series');
+}
+function setPage(next){
+ page=next;
+ document.body.classList.toggle('library-mode',page!=='home');
+ document.body.classList.toggle('antoo-home-page',page==='home');
+ document.body.classList.toggle('antoo-section-page',page!=='home');
+ render();
+ window.scrollTo(0,0);
+ window.antooRoutes?.section?.();
+}
+function openSection(target){
+ const searching=Boolean($('#search').value);
+ // Pulsar la sección en la que ya estás te lleva arriba.
+ if(target===currentSection()&&!searching){window.scrollTo({top:0,behavior:'smooth'});return;}
+ const library=target==='movies'||target==='series';
+ if(library)window.noctraSetCategory?.(target);
+ setSearch('');
+ setPage(library?'library':target);
+}
+window.antooOpenSection=openSection;
+$$('.nav').forEach(b=>b.onclick=()=>openSection(b.dataset.kind||b.dataset.page));
+$$('.brand').forEach(a=>a.onclick=e=>{e.preventDefault();openSection('home');});
+
+/* ───────── Búsqueda ───────── */
+function setSearch(value){
+ const input=$('#search');
+ if(input.value===value)return;
+ input.value=value;
+ input.dispatchEvent(new Event('input',{bubbles:true}));
+}
+window.antooSetSearch=setSearch;
 $('#search').addEventListener('input',()=>{
-  if(typeof window.noctraShowLibrary==='function')window.noctraShowLibrary();
-  else render();
-  if($('#search').value.trim())$('#catalog').scrollIntoView({behavior:'smooth',block:'start'});
+ $('#search-clear').hidden=!$('#search').value;
+ render();
+ window.scrollTo(0,0);
 });
 $('#search').addEventListener('keydown',e=>{
-  if(e.key==='Enter'){e.preventDefault();$('#catalog').scrollIntoView({behavior:'smooth',block:'start'});}
-  if(e.key==='Escape'&&$('#search').value){
-    $('#search').value='';
-    if(typeof window.noctraShowLibrary==='function')window.noctraShowLibrary();
-    else render();
-  }
+ if(e.key==='Enter'){e.preventDefault();if($('#search').value.trim())$('#search').blur();}
+ if(e.key==='Escape')$('#search').value?setSearch(''):$('#search').blur();
 });
-$('#sort').onchange=render;$('#year-filter').onchange=render;
-$$('#filters [data-genre]').forEach(b=>b.addEventListener('click',()=>{
- genre=b.dataset.genre;
+$('#search-clear').onclick=e=>{e.preventDefault();setSearch('');$('#search').focus();};
+
+/* ───────── Películas, Series, Mi lista y resultados ───────── */
+// Género, orden y año se recuerdan por perfil, y por separado en Películas y en Series.
+let remembered=null;
+const filtersKey=()=>'noctra2.ui.'+(window.noctraCloud?.scope||'x');
+function filters(){
+ if(!remembered){
+  try{remembered=JSON.parse(localStorage.getItem(filtersKey())||'{}')||{};}catch{remembered={};}
+  // Formato antiguo: un solo juego de filtros, el de Películas.
+  if(!remembered.movies&&!remembered.series)remembered={movies:remembered};
+ }
+ const kind=window.noctraMediaCategory;
+ return remembered[kind]={genre:'Todas',sort:'new',year:'',...remembered[kind]};
+}
+function saveFilter(patch){
+ Object.assign(filters(),patch);
+ try{localStorage.setItem(filtersKey(),JSON.stringify(remembered));}catch{}
+}
+function setFilter(patch){saveFilter(patch);render();}
+window.antooOpenGenre=name=>{window.noctraSetCategory('movies');saveFilter({genre:name,year:''});openSection('movies');};
+$('#sort').onchange=e=>setFilter({sort:e.target.value});
+$('#year-filter').onchange=e=>setFilter({year:e.target.value});
+$$('#filters [data-genre]').forEach(b=>b.addEventListener('click',()=>setFilter({genre:b.dataset.genre})));
+
+// Pinta los filtros de la sección, solo con los años y géneros que existen en ella, y dice cuáles se aplican.
+function syncFilters(pool){
+ const wanted=filters(),sel=$('#year-filter');
+ const years=[...new Set(pool.map(x=>String(x.info.year||'')).filter(y=>/^\d{4}$/.test(y)))].sort((a,b)=>b-a),key=years.join(',');
+ if(sel.dataset.years!==key){sel.dataset.years=key;sel.replaceChildren(new Option('Todos los años',''),...years.map(y=>new Option(y,y)));}
+ const present=new Set(pool.map(x=>x.info.genre));
+ const genre=present.has(wanted.genre)?wanted.genre:'Todas',year=years.includes(wanted.year)?wanted.year:'',sort=SORTS[wanted.sort]?wanted.sort:'new';
+ sel.value=year;sel.hidden=years.length<2;$('#sort').value=sort;
  $$('#filters [data-genre]').forEach(c=>{
-  const selected=c===b;
-  c.classList.toggle('selected',selected);
-  c.setAttribute('aria-pressed',String(selected));
+  const on=c.dataset.genre===genre;
+  c.hidden=c.dataset.genre!=='Todas'&&!present.has(c.dataset.genre);
+  c.classList.toggle('selected',on);c.setAttribute('aria-pressed',String(on));
  });
- render();
-}));
-// Filtro por año: solo muestra los años que existen en el catálogo de películas.
-function syncYearOptions(){
- const sel=$('#year-filter');if(!sel)return;
- const years=[...new Set((window.serverMovies||[]).filter(m=>!m.seriesName&&/^\d{4}$/.test(String(m.year||''))).map(m=>String(m.year)))].sort((a,b)=>b-a);
- const key=years.join(',');
- if(sel.dataset.years!==key){const keep=sel.value;sel.dataset.years=key;sel.replaceChildren(new Option('Todos los años',''));years.forEach(y=>sel.append(new Option(y,y)));sel.value=years.includes(keep)?keep:'';}
- sel.hidden=years.length<2||window.noctraMediaCategory==='series';
+ $('#filters').hidden=present.size<2;
+ return {genre,year,sort};
+}
+const alphabet=new Intl.Collator('es',{numeric:true}),byTitle=(a,b)=>alphabet.compare(a.info.title,b.info.title);
+const SORTS={
+ az:byTitle,
+ rating:(a,b)=>b.info.rating-a.info.rating||byTitle(a,b),
+ year:(a,b)=>(Number(b.info.year)||0)-(Number(a.info.year)||0)||byTitle(a,b),
+ new:(a,b)=>b.info.added-a.info.added
+};
+// Al buscar mandan los títulos: primero los que empiezan igual, luego los que lo contienen y al final género, año o sinopsis.
+function relevance(title,phrase){
+ const name=searchNorm(title);
+ if(name===phrase)return 4;
+ if(name.startsWith(phrase))return 3;
+ if((' '+name).includes(' '+phrase))return 2;
+ return name.includes(phrase)?1:0;
+}
+function searchEntries(term){
+ const words=searchWords(term),phrase=searchNorm(term).trim();
+ return catalogEntries().filter(e=>(e.series||[e.movie]).some(m=>matchesWords(m,words)))
+  .map(entry=>{const info=entryInfo(entry);return {entry,info,rank:relevance(info.title,phrase)};})
+  .sort((a,b)=>b.rank-a.rank||b.info.rating-a.info.rating||byTitle(a,b));
+}
+window.antooSearch=term=>searchEntries(term).map(x=>x.entry);
+
+function movieCard({entry,info},mixed){
+ const {el,image}=window.antooUI,m=entry.movie,cover=image(info.poster,'w500');
+ const fallback=()=>el('span',{class:'poster-text',text:info.title});
+ const meta=[info.year,entry.series?window.antooUI.plural(entry.series.length,'episodio','episodios'):info.genre!=='Otros'&&info.genre].filter(Boolean).join(' · ');
+ return el('button',{class:'movie-card',type:'button','aria-label':(entry.series?'Serie ':'')+info.title,onclick:()=>openEntry(entry),
+  dataset:{key:info.key,sig:[info.title,info.poster,meta,mixed].join('|'),...(m?{id:m.id,fileId:m.fileId||''}:{series:entry.name})}},
+  el('span',{class:'poster'},
+   cover?el('img',{src:cover,alt:'',loading:'lazy',decoding:'async',sizes:'(max-width: 700px) 31vw, 240px',
+    srcset:/image\.tmdb\.org/.test(cover)?[342,500,780].map(w=>image(info.poster,'w'+w)+' '+w+'w').join(', '):null,
+    onerror:e=>e.target.replaceWith(fallback())}):fallback(),
+   mixed&&entry.series?el('span',{class:'card-tag',text:'Serie'}):null),
+  el('span',{class:'card-info'},el('strong',{text:info.title}),el('small',{text:meta})));
+}
+function emptyState(reason,term){
+ const home=['Ir al inicio',()=>openSection('home')];
+ const [symbol,title,text,action]={
+  list:['bookmark','Tu lista está vacía','Pulsa Mi lista en una película o serie para guardarla aquí',home],
+  search:['search','Sin resultados para «'+term+'»','Revisa cómo está escrito o prueba con un género o un año',['Borrar la búsqueda',()=>{setSearch('');$('#search').focus();}]],
+  filters:['film','No hay títulos con estos filtros','Prueba con otro género u otro año',['Quitar filtros',()=>setFilter({genre:'Todas',year:''})]],
+  catalog:['film','Todavía no hay títulos','Aparecerán aquí en cuanto se publiquen',null]
+ }[reason];
+ const box=$('#empty'),button=box.querySelector('.ux-empty-action'),picture=box.querySelector('.empty-symbol');
+ picture.dataset.kind=symbol;picture.innerHTML=window.antooUI.icon(symbol);
+ box.querySelector('h2').textContent=title;box.querySelector('p').textContent=text;
+ button.hidden=!action;button.textContent=action?.[0]||'';button.onclick=action?.[1]||null;
 }
 function render(){
- syncYearOptions();
- // Carousel metadata/image problems must never hide the actual video catalog.
- try{noctraSpotlight.update();}catch(e){console.warn('ANTOO spotlight render failed:',e);}
- const local=window.noctraCloud?.user?.role==='admin'?movies:[];
- const totalMovies=new Map([...(window.noctraCloud?.movies||[]),...local].filter(m=>!m.seriesName).map(m=>[m.fileId||m.id,m]));
- $('#count').textContent=totalMovies.size;
- const term=$('#search').value.trim().toLocaleLowerCase('es');
- const viewingSeries=window.noctraMediaCategory==='series'&&!term;
- let list=[...(viewingSeries?[]:local.filter(m=>!m.seriesName)),...(window.serverMovies||[]).filter(m=>!m.seriesName)]
-   .filter(m=>(page!=='list'||m.saved)&&(genre==='Todas'||m.genre===genre)&&(!$('#year-filter').value||String(m.year)===$('#year-filter').value)&&matchesTerm(m,term));
- const unique=new Set();
- list=list.filter(m=>{const key=m.fileId||m.id;if(unique.has(key))return false;unique.add(key);return true;});
- const sortBy=$('#sort').value;
- if(sortBy==='az')list.sort((a,b)=>a.title.localeCompare(b.title,'es'));
- else if(sortBy==='rating')list.sort((a,b)=>(Number(b.rating)||0)-(Number(a.rating)||0)||a.title.localeCompare(b.title,'es'));
- else if(sortBy==='year')list.sort((a,b)=>(Number(b.year)||0)-(Number(a.year)||0)||a.title.localeCompare(b.title,'es'));
- else list.sort((a,b)=>(b.added||0)-(a.added||0));
- $('#real-grid').innerHTML=list.map(m=>`<button class="movie-card" data-id="${esc(m.id)}" data-file-id="${esc(m.fileId||'')}" aria-label="Abrir ${esc(m.title)}"><div class="poster"><img src="${esc(posterURL(m.poster)||'assets/mountain.svg')}" alt="" loading="lazy">${!m.poster?`<div class="poster-text">${esc(m.title)}<small>TU COLECCIÓN</small></div>`:''}</div><div class="card-info"><strong>${esc(m.title)}</strong><span>${m.saved?'✓':'↗'}</span></div><p>${esc(m.genre||'Película')}${m.year?' · '+esc(m.year):''}</p></button>`).join('');
- window.noctraWatchState?.decorateCards?.();
- $('#real-grid').querySelectorAll('img').forEach(i=>i.onerror=()=>{i.onerror=null;i.src='assets/mountain.svg';});
- $('#real-grid').querySelectorAll('button').forEach(b=>b.onclick=()=>openDetail(list.find(m=>m.id===b.dataset.id)));
- $('#empty').hidden=list.length>0;
- if(!list.length){
-   $('#empty h3').textContent=page==='list'?'Aquí van las que no te quieres perder.':term?'No encontramos títulos con esa búsqueda.':(window.noctraCloud?.movies?.length||movies.length)?'No hay títulos en esta sección.':'El catálogo está vacío.';
-   $('#empty p').textContent=page==='list'?'Abre una película o serie y añádela a tu lista.':term?'Prueba a escribir otro nombre de película o serie.':'El administrador puede publicar más títulos.';
+ const term=$('#search').value.trim(),section=currentSection(),mixed=Boolean(term)||section==='list';
+ paintNav();
+ // Un fallo en la portada no debe esconder el catálogo.
+ try{noctraSpotlight.update();}catch(e){console.warn('ANTOO portada:',e);}
+ let list;
+ if(term)list=searchEntries(term);
+ else{
+  const series=window.noctraMediaCategory==='series';
+  list=catalogEntries().filter(e=>mixed||Boolean(e.series)===series).map(entry=>({entry,info:entryInfo(entry)}));
+  if(mixed)list=list.filter(x=>x.info.saved).sort(SORTS.new);
+  else{
+   const {genre,year,sort}=syncFilters(list);
+   list=list.filter(x=>(genre==='Todas'||x.info.genre===genre)&&(!year||String(x.info.year)===year)).sort(SORTS[sort]);
+  }
  }
- // drive.js agrupa aquí las series: así cualquier llamada a render() (incluso una referencia guardada) dibuja también Series.
- if(typeof window.noctraAfterRender==='function')window.noctraAfterRender();
+ // Lo que está en pantalla (auth.js mantiene al día sus marcas de «Mi lista» y «Visto»).
+ window.serverMovies=list.flatMap(x=>x.entry.series||[x.entry.movie]);
+ const grid=$('#real-grid'),previous=new Map([...grid.children].map(c=>[c.dataset.key,c]));
+ // En el inicio mandan las filas de hbo-ui.js: la cuadrícula no se ve y no hace falta dibujarla.
+ grid.replaceChildren(...(section==='home'&&!term?[]:list).map(x=>{
+  const next=movieCard(x,mixed),old=previous.get(x.info.key);
+  if(!old||old.dataset.sig!==next.dataset.sig)return next;
+  // La misma ficha se conserva: así su portada no parpadea al volver a dibujar.
+  next.querySelector('.poster').replaceWith(old.querySelector('.poster'));return next;
+ }));
+ $('#section-title').textContent=term?'Resultados para «'+term+'»':{list:'Mi lista',series:'Series'}[section]||'Películas';
+ $('#section-count').textContent=list.length?window.antooUI.plural(list.length,'título','títulos'):'';
+ $('#empty').hidden=list.length>0;
+ if(!list.length)emptyState(term?'search':section==='list'?'list':window.noctraMediaCategory==='series'||!catalogItems().length?'catalog':'filters',term);
+ window.noctraWatchState?.decorateCards?.();
+ document.dispatchEvent(new CustomEvent('antoo:rendered'));
 }
-// Abyss-inspired vertical spotlight: real published movies, no demo posters.
-// Stable daily selection: a visitor sees the same six within their local day.
-// As the local date changes, the chosen six rotate through the catalog.
+
+/* ───────── Portada: seis películas por día ─────────
+ * Son las mismas para todos durante ese día y cambian solas cada seis segundos. Solo esperan cuando
+ * el ratón o el foco están sobre los botones, para no abrir la película que acaba de entrar. */
 const noctraSpotlight=(()=>{
- const hero=$('#hero'),carousel=$('#hero-carousel'),track=$('#hero-feature-track');
- const title=$('#hero-feature-title'),description=$('#hero-feature-description');
- const eyebrow=$('#hero-feature-eyebrow'),counter=$('#hero-feature-counter');
- const backdrop=$('#hero-feature-backdrop');
- const play=$('#hero-feature-play'),info=$('#hero-feature-info');
- const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches||false;
- let chosen=[],activeIndex=0,visualIndex=0,interval=null,dayKey='',signature='';
- const timerDelay=6000;
+ const DELAY=6000,COUNT=6;
+ const hero=$('#hero'),title=$('#hero-feature-title'),meta=$('#hero-feature-eyebrow'),copy=$('#hero-feature-description');
+ const play=$('#hero-feature-play'),info=$('#hero-feature-info'),actions=hero.querySelector('.hero-actions');
+ let picture=$('#hero-feature-backdrop'),chosen=[],index=0,dayKey='',signature='',timer=0,dueAt=0,left=DELAY,held=false,run=0;
+ const keyOf=m=>String(m.fileId||m.id||m.title);
  const hash=str=>{let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;};
  const seededShuffle=(arr,seed)=>{
-   const a=[...arr];let state=(seed>>>0)||123456789;
-   for(let i=a.length-1;i>0;i--){
-     state^=state<<13;state^=state>>>17;state^=state<<5;
-     const j=(state>>>0)%(i+1);
-     [a[i],a[j]]=[a[j],a[i]];
-   }
-   return a;
+  const a=[...arr];let state=(seed>>>0)||123456789;
+  for(let i=a.length-1;i>0;i--){
+   state^=state<<13;state^=state>>>17;state^=state<<5;
+   const j=(state>>>0)%(i+1);
+   [a[i],a[j]]=[a[j],a[i]];
+  }
+  return a;
  };
- const today=()=>{
-   const d=new Date(),y=d.getFullYear(),m=d.getMonth(),n=d.getDate();
-   return {key:y+'-'+String(m+1).padStart(2,'0')+'-'+String(n).padStart(2,'0'),
-           number:Math.floor(Date.UTC(y,m,n)/86400000)};
- };
- const poster=m=>posterURL(m.poster);
- // TMDB w500 posters are appropriate for thumbnails, not full-screen backdrops.
- const sharpPoster=m=>{
-   const url=poster(m);
-   return url&&url.startsWith('https://image.tmdb.org/t/p/w500/')?
-     url.replace('/t/p/w500/','/t/p/w780/'):url;
- };
- // TMDB sometimes has a reduced-size backdrop URL saved by an older release.
- // Fetch the original image rather than enlarging a thumbnail on the screen.
- const cinematicBackdrop=m=>{
-   const url=posterURL(m.backdrop);
-   return url.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/(?:w300|w500|w780|w1280)\//,'https://image.tmdb.org/t/p/original/');
- };
- const movieKey=m=>String(m.fileId||m.id||m.title);
- function stop(){if(interval){clearInterval(interval);interval=null;}}
- function start(){
-   stop();
-   if(chosen.length<2||document.hidden)return;
-   // Always move to the next movie after six seconds, even while the pointer
-   // is over a poster or the user requests reduced-motion accessibility.
-   interval=setInterval(()=>{
-     if(document.hidden)return;
-     const now=today();
-     if(now.key!==dayKey){update();return;}
-     show((activeIndex+1)%chosen.length,true);
-   },timerDelay);
+ const today=()=>{const d=new Date();return {key:[d.getFullYear(),d.getMonth()+1,d.getDate()].join('-'),number:Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000)};};
+ const current=()=>chosen[index]||null;
+ // La imagen nueva entra por encima de la anterior cuando ya está lista, sin dejar la pantalla en negro.
+ async function paint(m){
+  const url=window.antooUI.wideImage(m),mine=++run;
+  if(!url){picture.hidden=true;picture.removeAttribute('src');return;}
+  if(!picture.hidden&&picture.src===url)return;
+  const next=picture.cloneNode(false);
+  next.classList.toggle('is-poster',!posterURL(m.backdrop));
+  next.hidden=false;next.src=url;
+  try{await next.decode();}catch{if(mine===run)picture.hidden=true;return;}
+  if(mine!==run)return;
+  const old=picture;picture=next;old.removeAttribute('id');old.after(next);
+  setTimeout(()=>old.remove(),700);
  }
- function applyVisual(animate){
-   if(!track)return;
-   track.style.transition=animate&&!reduced?'':'none';
-   // Pixel translation avoids unsupported calc(length * number) on some browsers.
-   const step=parseFloat(getComputedStyle(carousel).getPropertyValue('--hero-rowstep'))||174;
-   track.style.transform='translate3d(0, '+(-(visualIndex-1)*step)+'px, 0)';
-   if(!animate)requestAnimationFrame(()=>{if(track)track.style.transition='';});
-   track.querySelectorAll('.abyss-hero-slide').forEach(btn=>{
-     const match=Number(btn.dataset.featureIndex)===activeIndex;
-     btn.classList.toggle('active',match);
-     btn.setAttribute('aria-pressed',String(match));
-   });
+ function preload(m){const url=m&&window.antooUI.wideImage(m);if(url)new Image().src=url;}
+ function schedule(ms=DELAY){
+  clearTimeout(timer);left=ms;
+  if(chosen.length<2||held||document.hidden)return;
+  dueAt=performance.now()+ms;timer=setTimeout(advance,ms);
  }
- function show(i,autoplay=false){
-   if(!chosen.length)return;
-   const before=activeIndex;
-   activeIndex=i;
-   visualIndex=chosen.length+i;
-   if(autoplay&&before===chosen.length-1&&i===0)visualIndex=chosen.length*2;
-   const m=chosen[i],wide=cinematicBackdrop(m),art=wide||sharpPoster(m);
-   backdrop.classList.toggle('noctra-poster-fallback',!wide&&Boolean(art));
-   eyebrow.textContent=[m.year,m.genre].filter(Boolean).join(' · ').toUpperCase()||'PELÍCULA DESTACADA';
-   title.textContent=m.title;
-   description.textContent=m.description?.trim()||'Disponible en tu catálogo. Selecciona Reproducir para disfrutarla.';
-   counter.textContent=String(i+1).padStart(2,'0')+' / '+String(chosen.length).padStart(2,'0');
-   if(art){
-     // The original is the sharpest source. srcset with a guessed 1920w size
-     // could previously select a lower-resolution rendition on large screens.
-     backdrop.removeAttribute('srcset');backdrop.removeAttribute('sizes');
-     backdrop.hidden=false;if(backdrop.src!==art)backdrop.src=art;
-   }else{
-     backdrop.removeAttribute('src');backdrop.removeAttribute('srcset');backdrop.hidden=true;
-   }
-   applyVisual(autoplay||before!==i);
+ function advance(){
+  // Con otra pantalla delante no hace falta cambiar (ni descargar) nada.
+  if(!hero.offsetParent||document.querySelector('dialog[open]'))return schedule(1000);
+  if(today().key!==dayKey){signature='';update();return;}
+  show(index+1);
  }
- function buildTrack(){
-   track.replaceChildren();
-   // Three copies make the last-to-first upward movement continuous.
-   for(let copy=0;copy<3;copy++)for(let i=0;i<chosen.length;i++){
-     const m=chosen[i],btn=document.createElement('button');
-     btn.type='button';btn.className='abyss-hero-slide';
-     btn.dataset.featureIndex=String(i);
-     btn.setAttribute('aria-label','Destacar '+m.title);
-     btn.tabIndex=copy===1?0:-1;
-     const art=document.createElement('img');art.alt='';art.loading=copy===1?'eager':'lazy';
-     art.src=sharpPoster(m)||'assets/mountain.svg';
-     art.onerror=()=>{art.onerror=null;art.src='assets/mountain.svg';};
-     const detail=document.createElement('span');detail.className='abyss-hero-slide-detail';
-     const number=document.createElement('small');number.textContent=String(i+1).padStart(2,'0');
-     const name=document.createElement('strong');name.textContent=m.title;
-     detail.append(number,name);btn.append(art,detail);
-     btn.onclick=()=>{show(i);start();};
-     track.append(btn);
-   }
-   visualIndex=chosen.length;
-   track.style.transition='none';
-   applyVisual(false);
+ function hold(on){
+  if(on===held)return;
+  held=on;hero.classList.toggle('is-held',on);
+  if(on){clearTimeout(timer);left=Math.max(500,dueAt-performance.now());}else schedule(left);
  }
- track?.addEventListener('transitionend',e=>{
-   if(e.propertyName!=='transform'||visualIndex<chosen.length*2)return;
-   visualIndex=chosen.length;
-   applyVisual(false);
- });
- backdrop?.addEventListener('error',()=>{
-   backdrop.removeAttribute('src');backdrop.hidden=true;
- });
- // No mousehover/focus pause: the carousel is meant to change every 6 s.
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)start();else stop();});
- play.onclick=()=>{
-   const m=chosen[activeIndex];
-   if(m){window.noctraPlayerFullscreen?.setReturnInfo?.(()=>openDetail(m));window.noctraCloud?.play(m);}
- };
- info.onclick=()=>{
-   const m=chosen[activeIndex];
-   if(m)openDetail(m);
- };
+ function show(next){
+  if(!chosen.length)return;
+  index=(next+chosen.length)%chosen.length;
+  const m=current(),entry=window.noctraWatchState?.entry?.(m);
+  title.textContent=m.title;
+  title.classList.toggle('is-long',m.title.length>window.antooUI.LONG_TITLE);
+  meta.replaceChildren(...window.antooUI.facts(m,window.antooUI.length(m.duration)));
+  copy.textContent=m.description?.trim()||'';
+  copy.hidden=!copy.textContent;
+  play.querySelector('span').textContent=entry?'Reanudar':'Reproducir';
+  void paint(m);schedule();
+  hero.dispatchEvent(new CustomEvent('antoo:spotlight',{detail:{index,total:chosen.length,movie:m}}));
+  setTimeout(()=>preload(chosen[(index+1)%chosen.length]),1500);
+ }
  function update(){
-   if(!hero||!carousel||!track)return;
-   const day=today();
-   const pool=(window.noctraCloud?.movies||[])
-     .filter(m=>m&&!m.seriesName&&m.title&&(m.fileId||m.id))
-     .sort((a,b)=>movieKey(a).localeCompare(movieKey(b)));
-   const seen=new Set();
-   const distinct=pool.filter(m=>{const id=movieKey(m);if(seen.has(id))return false;seen.add(id);return true;});
-   // Prefer actual poster art when there are enough posters for a full row.
-   const withArt=distinct.filter(poster);
-   const eligible=withArt.length>=6?withArt:distinct;
-   // Favor real cinematic backdrops for the six visible slides. Small portrait
-   // posters remain eligible only when HD panoramas are unavailable.
-   const widePool=eligible.filter(cinematicBackdrop);
-   const fallbackPool=eligible.filter(m=>!cinematicBackdrop(m));
-   const current=day.key+'|'+eligible.map(m=>[movieKey(m),m.title,m.poster,m.backdrop,m.description].join('~')).join('|');
-   if(signature===current)return;
-   signature=current;dayKey=day.key;stop();
-   if(!eligible.length){
-     chosen=[];carousel.hidden=true;play.hidden=true;info.hidden=true;
-     backdrop.hidden=true;title.textContent='Descubre tu próxima película.';
-     description.textContent='Explora las películas de ANTOO y encuentra tu próxima historia.';
-     return;
-   }
-   const pickDaily=(pool,count,salt)=>{
-     if(!count||!pool.length)return [];
-     const shuffled=seededShuffle(pool,hash('noctra|'+salt+'|'+pool.map(movieKey).join('|')));
-     const offset=shuffled.length>count?(day.number*count)%shuffled.length:0;
-     return Array.from({length:count},(_,i)=>shuffled[(offset+i)%shuffled.length]);
-   };
-   const wanted=Math.min(6,eligible.length);
-   const hdCount=Math.min(wanted,widePool.length);
-   chosen=[...pickDaily(widePool,hdCount,'backdrops'),
-     ...pickDaily(fallbackPool,wanted-hdCount,'posters')];
-   chosen=seededShuffle(chosen,hash('noctra-day|'+day.key));
-   carousel.hidden=false;play.hidden=false;info.hidden=false;
-   hero.classList.add('is-abyss-feature');
-   activeIndex=0;buildTrack();show(0);start();
+  const day=today(),seen=new Set();
+  const pool=(window.noctraCloud?.movies||[]).filter(m=>m&&!m.seriesName&&m.title&&!seen.has(keyOf(m))&&seen.add(keyOf(m)))
+   .sort((a,b)=>keyOf(a).localeCompare(keyOf(b)));
+  // Mejor con portada y, sobre todo, con imagen panorámica.
+  const withArt=pool.filter(m=>posterURL(m.poster)||posterURL(m.backdrop)),eligible=withArt.length>=COUNT?withArt:pool;
+  const mark=day.key+'|'+eligible.map(m=>[keyOf(m),m.title,m.poster,m.backdrop,m.description].join('~')).join('|');
+  if(mark===signature)return;
+  // Mientras llega el catálogo no se anuncia que está vacío.
+  if(!eligible.length&&!window.noctraCloud?.catalogReady)return;
+  signature=mark;dayKey=day.key;clearTimeout(timer);
+  hero.classList.add('is-ready');
+  play.hidden=info.hidden=!eligible.length;
+  if(!eligible.length){
+   chosen=[];picture.hidden=true;title.textContent='ANTOO';meta.replaceChildren();
+   copy.hidden=false;copy.textContent='Las películas aparecerán aquí en cuanto se publiquen';
+   hero.dispatchEvent(new CustomEvent('antoo:spotlight',{detail:{index:0,total:0,movie:null}}));
+   return;
+  }
+  const pick=(list,count,salt)=>{
+   if(!count||!list.length)return [];
+   const shuffled=seededShuffle(list,hash('noctra|'+salt+'|'+list.map(keyOf).join('|')));
+   const offset=shuffled.length>count?(day.number*count)%shuffled.length:0;
+   return Array.from({length:count},(_,i)=>shuffled[(offset+i)%shuffled.length]);
+  };
+  const wide=eligible.filter(m=>posterURL(m.backdrop)),rest=eligible.filter(m=>!posterURL(m.backdrop));
+  const total=Math.min(COUNT,eligible.length),wideCount=Math.min(total,wide.length);
+  chosen=seededShuffle([...pick(wide,wideCount,'backdrops'),...pick(rest,total-wideCount,'posters')],hash('noctra-day|'+day.key));
+  show(0);
  }
- return {update,forceRefresh(){signature='';update();}};
+ play.onclick=()=>{
+  const m=current();if(!m)return;
+  const entry=window.noctraWatchState?.entry?.(m);
+  window.noctraPlayerFullscreen?.setReturnInfo?.(()=>openDetail(m));
+  void window.noctraCloud?.play(m,entry?{resumeAt:entry.position}:{});
+ };
+ info.onclick=()=>{const m=current();if(m)openDetail(m);};
+ actions.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')hold(true);});
+ actions.addEventListener('pointerleave',()=>hold(false));
+ actions.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))hold(true);});
+ actions.addEventListener('focusout',()=>hold(false));
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else if(chosen.length)show(index);});
+ return {update,show,current,refresh(){if(chosen.length)show(index);}};
 })();
-window.antooRefreshHomeCarousel=()=>{if(page==='home')noctraSpotlight.forceRefresh();};
-function openEditor(m=null){if(window.noctraCloud?.user?.role!=='admin')return;editing=m?.id||null;$('#movie-form').reset();$('#variants').innerHTML='';$('#form-error').textContent='';$('#edit-title').textContent=m?'Editar película':'Añadir película';if(m){for(const key of ['title','genre','year','description','poster','drive'])$('#movie-form').elements[key].value=m[key]||'';(m.variants||[]).forEach(v=>addVariant(v));}dialog('#editor');}
-$$('[data-add]').forEach(b=>b.onclick=()=>openEditor());
-function addVariant(v={label:'1080p',url:''}){if($('#variants').children.length>=8)return;const row=document.createElement('div');row.className='variant';row.innerHTML=`<select aria-label="Calidad declarada">${['360p','480p','720p','1080p','1440p','2160p','Original'].map(q=>`<option ${q===v.label?'selected':''}>${q}</option>`).join('')}</select><input type="url" placeholder="Enlace de esta versión en Drive" aria-label="Enlace de la versión" required value="${esc(v.url)}"><button type="button" aria-label="Eliminar versión">×</button>`;row.querySelector('button').onclick=()=>row.remove();$('#variants').append(row);}
-$('#add-variant').onclick=()=>addVariant();
-$('#movie-form').onsubmit=e=>{e.preventDefault();const f=e.target.elements;const drive=f.drive.value.trim();const variants=[...$('#variants').children].map(r=>({label:r.querySelector('select').value,url:r.querySelector('input').value.trim()}));if(!driveId(drive)||variants.some(v=>!driveId(v.url))){$('#form-error').textContent='Usa enlaces de archivos de drive.google.com/file/d/…/view. No se admiten enlaces de carpetas.';return;}if(f.poster.value&&!posterURL(f.poster.value)){$('#form-error').textContent='La portada debe usar una URL HTTPS.';return;}const existing=movies.find(m=>m.id===editing);if(movies.some(m=>m.id!==editing&&driveId(m.drive)===driveId(drive))){$('#form-error').textContent='Esa película ya está en tu colección. Puedes editarla desde su ficha.';return;}const m={id:editing||crypto.randomUUID(),title:f.title.value.trim(),genre:f.genre.value,year:f.year.value,description:f.description.value.trim(),poster:posterURL(f.poster.value),drive,variants,saved:existing?.saved||false,added:existing?.added||Date.now()};if(!m.title)return;if(editing)movies=movies.map(x=>x.id===editing?m:x);else movies.push(m);const ok=persist();$('#editor').close();render();if(ok)toast('Película guardada en tu colección.');};
-function openDetail(m){if(!m)return;window.antooRoutes?.detail?.(m);active=m;const variantCount=Array.isArray(m.variants)?m.variants.length:0;$('#detail-content').innerHTML=`<div class="detail-art">${m.poster?`<img src="${esc(posterURL(m.poster))}" alt="">`:''}<button class="close" aria-label="Cerrar">×</button></div><p class="eyebrow purple">${m.local?'REPRODUCTOR PROPIO · ARCHIVO DETECTADO':'TU COLECCIÓN PERSONAL'}</p><h2>${esc(m.title)}</h2><p class="detail-meta">${esc(m.genre||'Película')}${m.year?' · '+esc(m.year):''} ${Number(m.rating)>0?' · ★ '+Number(m.rating).toFixed(1):''}${Number(m.duration)>0?' · '+Math.round(Number(m.duration))+' min':''} · ${m.local?'MKV / VIDEO':'Google Drive'}</p><p class="detail-desc">${esc(m.description||'Prepara tu lugar favorito. Tu próxima historia te espera.')}</p><div class="button-row"><button class="primary" id="play-movie">▶ Reproducir</button><button class="secondary" id="save-movie">${m.saved?'✓ En mi lista':'＋ Mi lista'}</button></div><div class="notice">${m.local?'El servidor analiza la resolución y prepara solo la calidad que elijas. Puede tardar unos segundos.':variantCount?`${variantCount+1} versiones añadidas. Resoluciones declaradas por ti, sin verificar.`:''}</div><section class="detail-recommendations" id="detail-recommendations" hidden aria-label="Títulos relacionados"></section><div class="detail-bottom">${m.local?'<span class="hint">Archivo de tu carpeta de películas</span>':'<button class="text-button" id="edit-movie">Editar película</button><button class="text-button danger" id="delete-movie">Eliminar de mi catálogo</button>'}</div>`;$('#detail-content .close').onclick=()=>$('#details').close();if(!m.local&&!variantCount)$('#detail-content .notice')?.remove();window.noctraCloud?.renderRecommendations?.(m,$('#detail-recommendations'),item=>openDetail(item),'Ver información');$('#play-movie').onclick=()=>{window.noctraPlayerFullscreen?.setReturnInfo?.(()=>openDetail(m));$('#details').close();m.local?window.playLocal(m):playMovie(m);};$('#save-movie').onclick=()=>{m.saved=!m.saved;if(m.local){window.saveLocalFavorites();}else persist();$('#save-movie').textContent=m.saved?'✓ En mi lista':'＋ Mi lista';render();};if(!m.local){if(window.noctraCloud?.user?.role!=='admin'){const bottom=$('#detail-content .detail-bottom');if(bottom)bottom.hidden=true;if(!$('#details').open)dialog('#details');return;}$('#edit-movie').onclick=()=>{$('#details').close();openEditor(m);};$('#delete-movie').onclick=()=>{if(!confirm('¿Eliminar esta película de tu catálogo? El archivo de Drive no se modifica.'))return;movies=movies.filter(x=>x.id!==m.id);persist();$('#details').close();render();toast('Película eliminada del catálogo.');};}if(!$('#details').open)dialog('#details');}
-function playMovie(m){
-  const id=m.fileId||(typeof driveId==='function'?driveId(m.drive):null);
-  const cloud=window.noctraCloud?.movies?.find(x=>x.fileId===id);
-  if(cloud)return window.noctraCloud.play({...cloud,variants:Array.isArray(m.variants)?m.variants:[]});
-  toast('Para reproducir con Movi Player, publica primero esta película en Administrar → Publicar catálogo actual.');
+window.antooSpotlight=noctraSpotlight;
+
+/* ───────── Ficha de una película ───────── */
+function openDetail(m){
+ if(!m)return;
+ active=m;
+ window.antooRoutes?.detail?.(m);
+ $('#detail-content').replaceChildren(titlePage(m));
+ if(!$('#details').open)dialog('#details');
+ $('#play-movie').focus({preventScroll:true});
+ $('#details').scrollTop=0;
 }
-// El cierre y limpieza del reproductor lo gestionan auth.js y drive.js para silenciar medios antes de desmontar.
-// El botón antiguo «Tu espacio» se retiró; las herramientas del administrador permanecen en Administrar.
-$('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,movies},null,2)],{type:'application/json'}));a.download='noctra-catalogo.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('Copia del catálogo exportada.');};
+function toggleSaved(m){
+ if(m.cloud)return window.noctraCloud.saveFavorite(m);
+ m.saved=!m.saved;
+ if(m.connected)window.noctraSaveScanned?.();else persist();
+ render();
+}
+function titlePage(m){
+ const {el,icon,facts,length,timeLeft,toggle,page:build}=window.antooUI,cloud=window.noctraCloud;
+ const entry=window.noctraWatchState?.entry?.(m),admin=cloud?.user?.role==='admin';
+ const start=options=>{
+  window.noctraPlayerFullscreen?.setReturnInfo?.(()=>openDetail(m));
+  $('#details').close();
+  if(m.cloud)void cloud.play(m,options);else playMovie(m);
+ };
+ const button=(id,cls,name,text,onclick)=>el('button',{id,class:cls,type:'button',html:icon(name)+'<span>'+text+'</span>',onclick});
+ const related=(cloud?.related?.(m)||[]).slice(0,24),parts=related.filter(x=>x.isPart),alike=related.filter(x=>!x.isPart);
+ const shelf=(name,list)=>window.antooRails?.rail(name,list.map(movie=>({movie})),{heading:'h3'});
+ const progress=entry&&window.noctraWatchState.progressElement(m,'ui-progress');
+ return build({
+  title:m.title,
+  movie:m,
+  onBack:()=>window.antooRoutes?.back?.($('#details')),
+  copy:[
+   el('div',{class:'ui-facts'},facts(m,length(m.duration))),
+   m.description&&el('p',{class:'hbo-page-text',text:m.description}),
+   progress&&el('div',{class:'hbo-page-progress'},progress,el('span',{text:timeLeft(entry)})),
+   el('div',{class:'button-row'},
+    button('play-movie','primary','play',entry?'Reanudar':'Reproducir',()=>start(entry?{resumeAt:entry.position}:{})),
+    entry&&button('restart-movie','secondary','restart','Desde el inicio',()=>start({fromStart:true})),
+    toggle({id:'save-movie',name:'Mi lista',read:()=>m.saved,change:()=>toggleSaved(m),
+     off:{icon:'plus',text:'Mi lista',hint:'Añadir a Mi lista'},on:{icon:'check',text:'En mi lista',hint:'Quitar de Mi lista'}}),
+    m.cloud&&cloud?.setWatched&&toggle({id:'seen-movie',name:'Visto',read:()=>cloud.isWatched(m),change:value=>cloud.setWatched(m,value),
+     off:{icon:'eye',text:'Marcar visto',hint:'Marcar como visto'},on:{icon:'check',text:'Visto',hint:'Marcar como pendiente'}}))
+  ],
+  body:[
+   el('section',{class:'detail-recommendations',id:'detail-recommendations','aria-label':'Títulos relacionados',hidden:!related.length},
+    parts.length>0&&shelf('Otras partes y versiones',parts),
+    alike.length>0&&shelf('Más como esta',alike)),
+   m.connected&&!m.cloud&&el('p',{class:'hint',text:[m.path,m.height&&m.height+'p',(Number(m.size||0)/1e9).toFixed(2)+' GB'].filter(Boolean).join(' · ')}),
+   admin&&!m.cloud&&!m.connected&&el('div',{class:'detail-bottom'},
+    button('edit-movie','text-button','edit','Editar',()=>{$('#details').close();openEditor(m);}),
+    button('delete-movie','text-button danger','trash','Eliminar de mi catálogo',()=>{
+     if(!confirm('¿Eliminar esta película de tu catálogo? El archivo de Drive no se modifica.'))return;
+     movies=movies.filter(x=>x.id!==m.id);persist();$('#details').close();render();toast('Película eliminada del catálogo');
+    }))
+  ]
+ });
+}
+function playMovie(m){
+ const id=m.fileId||driveId(m.drive),cloud=window.noctraCloud?.movies?.find(x=>x.fileId===id);
+ if(cloud)return window.noctraCloud.play({...cloud,variants:Array.isArray(m.variants)?m.variants:[]});
+ toast('Publica primero esta película en Administrar');
+}
+
+/* ───────── Películas añadidas a mano (solo administración) ───────── */
+function openEditor(m=null){
+ if(window.noctraCloud?.user?.role!=='admin')return;
+ editing=m?.id||null;
+ $('#movie-form').reset();$('#variants').replaceChildren();$('#form-error').textContent='';
+ $('#edit-title').textContent=m?'Editar película':'Añadir película';
+ if(m){
+  for(const key of ['title','genre','year','description','poster','drive'])$('#movie-form').elements[key].value=m[key]||'';
+  (m.variants||[]).forEach(v=>addVariant(v));
+ }
+ dialog('#editor');
+}
+$$('[data-add]').forEach(b=>b.onclick=()=>openEditor());
+function addVariant(v={label:'1080p',url:''}){
+ if($('#variants').children.length>=8)return;
+ const row=document.createElement('div');row.className='variant';
+ row.innerHTML=`<select aria-label="Calidad">${['360p','480p','720p','1080p','1440p','2160p','Original'].map(q=>`<option ${q===v.label?'selected':''}>${q}</option>`).join('')}</select><input type="url" placeholder="Enlace de esta versión en Drive" aria-label="Enlace de la versión" required value="${esc(v.url)}"><button type="button" class="secondary hbo-round" aria-label="Eliminar versión">${window.antooUI.icon('trash')}</button>`;
+ row.querySelector('button').onclick=()=>row.remove();
+ $('#variants').append(row);
+}
+$('#add-variant').onclick=()=>addVariant();
+$('#movie-form').onsubmit=e=>{
+ e.preventDefault();
+ const f=e.target.elements,drive=f.drive.value.trim(),fail=text=>{$('#form-error').textContent=text;};
+ const variants=[...$('#variants').children].map(r=>({label:r.querySelector('select').value,url:r.querySelector('input').value.trim()}));
+ if(!driveId(drive)||variants.some(v=>!driveId(v.url)))return fail('Usa enlaces de archivos: drive.google.com/file/d/…/view. Los de carpetas no sirven.');
+ if(f.poster.value&&!posterURL(f.poster.value))return fail('La portada debe usar una dirección HTTPS.');
+ const existing=movies.find(m=>m.id===editing);
+ if(movies.some(m=>m.id!==editing&&driveId(m.drive)===driveId(drive)))return fail('Esa película ya está en tu catálogo. Puedes editarla desde su ficha.');
+ const m={id:editing||crypto.randomUUID(),title:f.title.value.trim(),genre:f.genre.value,year:f.year.value,description:f.description.value.trim(),poster:posterURL(f.poster.value),drive,variants,saved:existing?.saved||false,added:existing?.added||Date.now()};
+ if(!m.title)return;
+ if(editing)movies=movies.map(x=>x.id===editing?m:x);else movies.push(m);
+ const ok=persist();$('#editor').close();render();
+ if(ok)toast('Película guardada');
+};
+$('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,movies},null,2)],{type:'application/json'}));a.download='noctra-catalogo.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('Copia del catálogo exportada');};
 $('#import').onclick=()=>$('#import-file').click();
-$('#import-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>5e6)throw Error();const d=JSON.parse(await f.text());if(d.version!==1||!Array.isArray(d.movies)||d.movies.length>2000||!d.movies.every(validMovie))throw Error();let n=0;for(const m of d.movies){if(!movies.some(x=>driveId(x.drive)===driveId(m.drive))){movies.push({...m,id:crypto.randomUUID(),poster:posterURL(m.poster)});n++;}}const ok=persist();render();if(ok)toast(`${n} películas importadas.`);}catch{toast('Archivo no válido. Selecciona una copia JSON exportada por ANTOO.');}finally{e.target.value='';}};
+$('#import-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>5e6)throw Error();const d=JSON.parse(await f.text());if(d.version!==1||!Array.isArray(d.movies)||d.movies.length>2000||!d.movies.every(validMovie))throw Error();let n=0;for(const m of d.movies){if(!movies.some(x=>driveId(x.drive)===driveId(m.drive))){movies.push({...m,id:crypto.randomUUID(),poster:posterURL(m.poster)});n++;}}const ok=persist();render();if(ok)toast(window.antooUI.plural(n,'película importada','películas importadas'));}catch{toast('Archivo no válido. Elige una copia JSON exportada por ANTOO');}finally{e.target.value='';}};
+
 document.body.classList.toggle('antoo-home-page',page==='home');
 render();
