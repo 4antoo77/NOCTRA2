@@ -1,5 +1,7 @@
 import { now, DAY, json, fail, input } from './util.js';
 import { resolveProfile } from './profiles.js';
+import { metadataKey, metadataRows } from './catalog.js';
+import { episodeNumbers } from './metadata.js';
 
 export async function ensureWatchTables(db) {
   await db.batch([
@@ -102,6 +104,25 @@ export async function recordWatchEvent(db, req, me) {
     .run();
   return json({ ok: true });
 }
+// Nombre legible: los episodios se muestran como «Serie · T1 E2» en vez de su nombre de archivo.
+async function titleReader(db) {
+  const series = new Map();
+  for (const row of await metadataRows(db)) {
+    if (!row.item_key.startsWith('tv:') || !['auto', 'manual'].includes(row.status)) continue;
+    try {
+      const title = JSON.parse(row.payload_json || '{}').title;
+      if (title) series.set(row.item_key, title);
+    } catch {
+      // Ficha ilegible: se usa el nombre de la carpeta.
+    }
+  }
+  return ({ title, seriesName, path }, { episode = false } = {}) => {
+    if (!seriesName) return title;
+    const name = series.get(metadataKey({ seriesName })) || seriesName,
+      number = episode && episodeNumbers({ title, path });
+    return number ? `${name} · T${number.season} E${number.episode}` : name;
+  };
+}
 export async function adminActivity(db, req) {
   const days = Math.max(1, Math.min(90, Number(new URL(req.url).searchParams.get('days')) || 30)),
     since = now() - days * DAY;
@@ -109,7 +130,7 @@ export async function adminActivity(db, req) {
     .prepare('DELETE FROM watch_events WHERE created_at<?')
     .bind(now() - 90 * DAY)
     .run();
-  const [summary, recentErrors, topTitles, topUsers] = await Promise.all([
+  const [summary, recentErrors, topTitles, topUsers, nameOf] = await Promise.all([
     db
       .prepare(
         'SELECT event_type,COUNT(*) AS total,COUNT(DISTINCT user_id) AS users FROM watch_events WHERE created_at>=? GROUP BY event_type'
@@ -118,13 +139,13 @@ export async function adminActivity(db, req) {
       .all(),
     db
       .prepare(
-        "SELECT e.created_at AS createdAt,u.username,c.title,e.error_code AS errorCode FROM watch_events e JOIN users u ON u.id=e.user_id JOIN catalog c ON c.id=e.media_id WHERE e.event_type='error' AND e.created_at>=? ORDER BY e.created_at DESC LIMIT 30"
+        "SELECT e.created_at AS createdAt,u.username,c.title,c.series_name AS seriesName,c.path,e.error_code AS errorCode FROM watch_events e JOIN users u ON u.id=e.user_id JOIN catalog c ON c.id=e.media_id WHERE e.event_type='error' AND e.created_at>=? ORDER BY e.created_at DESC LIMIT 30"
       )
       .bind(since)
       .all(),
     db
       .prepare(
-        "SELECT c.title,COUNT(*) AS plays,COUNT(DISTINCT e.user_id) AS viewers FROM watch_events e JOIN catalog c ON c.id=e.media_id WHERE e.event_type='play' AND e.created_at>=? GROUP BY c.id ORDER BY plays DESC LIMIT 10"
+        "SELECT c.title,c.series_name AS seriesName,c.poster,COUNT(*) AS plays,COUNT(DISTINCT e.user_id) AS viewers FROM watch_events e JOIN catalog c ON c.id=e.media_id WHERE e.event_type='play' AND e.created_at>=? GROUP BY CASE WHEN c.series_name!='' THEN 'tv:'||LOWER(TRIM(c.series_name)) ELSE c.id END ORDER BY plays DESC LIMIT 10"
       )
       .bind(since)
       .all(),
@@ -133,13 +154,25 @@ export async function adminActivity(db, req) {
         "SELECT u.username,COUNT(*) AS plays FROM watch_events e JOIN users u ON u.id=e.user_id WHERE e.event_type='play' AND e.created_at>=? GROUP BY u.id ORDER BY plays DESC LIMIT 10"
       )
       .bind(since)
-      .all()
+      .all(),
+    titleReader(db)
   ]);
   return json({
     days,
     summary: summary.results || [],
-    recentErrors: recentErrors.results || [],
-    topTitles: topTitles.results || [],
+    recentErrors: (recentErrors.results || []).map(({ createdAt, username, errorCode, ...row }) => ({
+      createdAt,
+      username,
+      errorCode,
+      title: nameOf(row, { episode: true })
+    })),
+    topTitles: (topTitles.results || []).map(({ poster, plays, viewers, ...row }) => ({
+      title: nameOf(row),
+      type: row.seriesName ? 'tv' : 'movie',
+      poster,
+      plays,
+      viewers
+    })),
     topUsers: topUsers.results || []
   });
 }

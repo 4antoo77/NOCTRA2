@@ -13,7 +13,7 @@
     "format": "prettier --write backend/src scripts",
     "stamp": "node scripts/stamp.mjs",
     "stamp:check": "node scripts/stamp.mjs --check",
-    "e2e": "node --disable-warning=ExperimentalWarning scripts/e2e.mjs"
+    "e2e": "node scripts/e2e-all.mjs"
   },
   "devDependencies": {
     "axe-core": "^4.14.1",

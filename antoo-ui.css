@@ -370,9 +370,7 @@ summary::-webkit-details-marker { display: none; }
 summary::before { content: ''; flex: none; width: 1.125rem; height: 1.125rem; background: var(--hb-chevron) center / contain no-repeat; transform: rotate(-90deg); transition: transform 0.18s var(--hb-ease); }
 details[open] > summary::before { transform: none; }
 details > :not(summary) { margin-top: 0.75rem; }
-.variant { display: grid; grid-template-columns: 7rem 1fr auto; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
-#noctra-password-dialog, #settings-dialog { width: min(27rem, calc(100vw - 32px)); }
-#settings-dialog .settings-section { display: grid; gap: 1rem; color: var(--hb-text-2); }
+#noctra-password-dialog { width: min(27rem, calc(100vw - 32px)); }
 
 /* Dos opciones en un mismo control. */
 .hbo-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 0.25rem; }
@@ -428,8 +426,6 @@ details > :not(summary) { margin-top: 0.75rem; }
   background: rgba(var(--hb-bg-rgb), 0.78); font-size: 0.9375rem; font-weight: 500; pointer-events: auto; transition: background-color 0.15s var(--hb-ease);
 }
 .is-past > .hbo-page-close { background: var(--hb-fill); }
-.hbo-page-body > .hint, .detail-bottom { margin-top: 2rem; padding: 0 var(--hb-pad); }
-.detail-bottom { display: flex; gap: 1.5rem; }
 .detail-recommendations > .hbo-rail:first-child { margin-top: 1rem; }
 
 /* Episodios: imágenes grandes en cuadrícula. */
@@ -699,7 +695,7 @@ html.hp-open { overflow: hidden; }
   /* Las ventanas suben desde abajo, al alcance del pulgar. */
   dialog:not(.hbo-fullpage) { width: 100%; max-height: 92vh; margin: auto 0 0; padding: 1.25rem var(--hb-pad) calc(1.25rem + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 1rem 1rem 0 0; }
   dialog:not(.hbo-fullpage)[open] { animation-name: hb-sheet; }
-  #noctra-password-dialog, #settings-dialog, #antoo-profile-dialog { width: 100%; }
+  #noctra-password-dialog, #antoo-profile-dialog { width: 100%; }
   .hbo-seg .ui-icon { display: none; }
 
   .hbo-page-hero { min-height: 74vh; padding-bottom: 1rem; }

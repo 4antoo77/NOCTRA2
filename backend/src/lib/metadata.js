@@ -1,5 +1,6 @@
 import { now, json, fail, input } from './util.js';
 import {
+  METADATA_KEY,
   metadataKey,
   METADATA_MATCH_VERSION,
   staleMetadataReview,
@@ -511,8 +512,7 @@ export async function metadataAccept(db, env, req) {
   const x = await input(req),
     itemKey = String(x.key || ''),
     tmdbId = Number(x.tmdbId);
-  if (!/^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/.test(itemKey))
-    return fail('Selecciona una película o serie válida.', 400);
+  if (!METADATA_KEY.test(itemKey)) return fail('Selecciona una película o serie válida.', 400);
   if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) return fail('Ficha de TMDB inválida.', 400);
   await metadataTable(db);
   const isTv = itemKey.startsWith('tv:');
@@ -556,7 +556,7 @@ export async function metadataAccept(db, env, req) {
 export async function metadataDismiss(db, req) {
   const x = await input(req),
     itemKey = String(x.key || '');
-  if (!/^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/.test(itemKey)) return fail('Elemento no válido.', 400);
+  if (!METADATA_KEY.test(itemKey)) return fail('Elemento no válido.', 400);
   await metadataTable(db);
   await db
     .prepare(
@@ -569,8 +569,7 @@ export async function metadataDismiss(db, req) {
 export async function metadataSaveManual(db, req) {
   const x = await input(req),
     itemKey = String(x.key || '');
-  if (!/^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/.test(itemKey))
-    return fail('Selecciona una película o serie válida.', 400);
+  if (!METADATA_KEY.test(itemKey)) return fail('Selecciona una película o serie válida.', 400);
   await metadataTable(db);
   const isTv = itemKey.startsWith('tv:');
   const group = isTv ? String(x.seriesName || '') : null;
@@ -835,7 +834,7 @@ export async function metadataRetry(db, req) {
     await db.prepare("DELETE FROM metadata_match WHERE status IN ('review','skipped')").run();
     return json({ ok: true });
   }
-  if (!/^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/.test(key)) return fail('Elemento no válido.', 400);
+  if (!METADATA_KEY.test(key)) return fail('Elemento no válido.', 400);
   await db.prepare('DELETE FROM metadata_match WHERE item_key=?').bind(key).run();
   return json({ ok: true });
 }

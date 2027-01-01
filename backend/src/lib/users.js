@@ -2,7 +2,7 @@ import { now, passValid, userValid, createPassword, json, fail, input } from './
 import { ensureUserAvatarColumn } from './auth.js';
 import { ensureSuggestionTable } from './suggestions.js';
 import { ensureWatchTables } from './watch.js';
-import { purgeUserProfiles } from './profiles.js';
+import { ensureProfileTables, purgeUserProfiles } from './profiles.js';
 
 // Comprueba que la URL apunte de verdad a un archivo de imagen (no a una página de Instagram, Facebook, etc.).
 async function isImageUrl(url) {
@@ -22,9 +22,18 @@ async function isImageUrl(url) {
 }
 
 export async function users(db) {
-  await ensureUserAvatarColumn(db);
+  await Promise.all([ensureUserAvatarColumn(db), ensureProfileTables(db), ensureWatchTables(db)]);
+  // `lastPlay`: la última vez que esa cuenta vio algo.
   const r = await db
-    .prepare('SELECT id,username,role,disabled,avatar_url AS avatarUrl,created_at FROM users ORDER BY id')
+    .prepare(
+      `SELECT u.id,u.username,u.role,u.disabled,u.avatar_url AS avatarUrl,u.created_at,
+        (SELECT COUNT(*) FROM profiles p WHERE p.user_id=u.id) AS profiles,
+        MAX(
+          COALESCE((SELECT MAX(g.updated_at) FROM profile_progress g JOIN profiles p ON p.id=g.profile_id WHERE p.user_id=u.id),0),
+          COALESCE((SELECT MAX(e.created_at) FROM watch_events e WHERE e.user_id=u.id),0)
+        ) AS lastPlay
+      FROM users u ORDER BY u.id`
+    )
     .all();
   return json({ users: r.results || [] });
 }
@@ -89,7 +98,7 @@ export async function updateUser(db, req, me, id) {
         return fail('La imagen debe ser una URL HTTPS válida.', 400);
       if (!(await isImageUrl(avatarUrl)))
         return fail(
-          'Ese enlace no es una imagen (los perfiles de Instagram o Facebook son páginas web). Usa el botón 📷 al editar el perfil para subir la foto.',
+          'Ese enlace no es una imagen: los perfiles de Instagram o Facebook son páginas web. También se puede subir una foto al editar el perfil.',
           400
         );
     }

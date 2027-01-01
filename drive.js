@@ -1,47 +1,17 @@
-/* ANTOO · Series y episodios, y la lectura de Google Drive que usa la administración.
- * La autorización de Google vive solo en este navegador: aquí no hay credenciales. */
+/* ANTOO · Series y episodios: orden, temporadas, qué toca ver y la página de cada serie. */
 (() => {
  'use strict';
- const ROOT='', FOLDER='application/vnd.google-apps.folder';
- let token='',expires=0,scanning=false,aborter=null,client=null;
  const isAdmin=()=>window.noctraCloud?.user?.role==='admin';
- let library=[],lastScan='';
- const storeGet=k=>{try{return localStorage.getItem(k)||'';}catch{return '';}};
- const storeSet=(k,v)=>{try{localStorage.setItem(k,v);}catch{toast('No se pudo guardar la configuración en este navegador.');}};
- function storedJSON(k,fallback){try{return JSON.parse(storeGet(k)||'null')||fallback;}catch{return fallback;}}
- const config=storedJSON('noctra.drive.config',{clientId:'',root:ROOT});
- if(typeof config.clientId!=='string')config.clientId='';if(!validId(config.root))config.root=ROOT;
- window.noctraScanLibrary=[];
- function status(text){$('#drive-status').textContent=text;}
- function validId(v){return /^[A-Za-z0-9_-]{10,}$/.test(v);}
- function parseRoot(v){try{const u=new URL(v);return u.hostname==='drive.google.com'?u.pathname.match(/^\/drive\/folders\/([\w-]+)/)?.[1]||'':'';}catch{return validId(v)?v:'';}}
- function authorized(){return token&&Date.now()<expires;}
- const panel=document.createElement('section');panel.className='drive-panel';panel.innerHTML=`<div><h3>Google Drive</h3><p id="drive-status" role="status">Configura Google para leer tus carpetas desde esta página.</p></div><div class="button-row"><button class="primary" id="connect-drive" type="button">Conectar Google Drive</button><button class="secondary" id="sync-drive" type="button" disabled>Actualizar</button><button class="text-button" id="drive-options" type="button">Configurar</button></div>`;
- panel.hidden=true;
- document.body.append(panel); // Fuera del catálogo: solo Administrar lo muestra
- const setup=document.createElement('dialog');setup.id='drive-setup';setup.innerHTML=`<div class="dialog-top"><h2>Conectar tu videoteca</h2><button class="close" type="button" aria-label="Cerrar" data-icon="close"></button></div><p class="hint">Google exige registrar la página una vez para que puedas iniciar sesión.</p><label>Carpeta principal<input id="root-input" placeholder="Enlace de la carpeta principal"></label><label>ID de cliente web de Google<input id="client-input" placeholder="…apps.googleusercontent.com" autocomplete="off"><small>Es un identificador público. No pegues una contraseña ni una clave privada.</small></label><details><summary>Configuración inicial, una sola vez</summary><ol class="setup-steps"><li>En Google Cloud, crea o abre un proyecto y activa <b>Google Drive API</b>.</li><li>Configura Google Auth Platform (marca, audiencia y acceso a datos). Añade el permiso <b>drive.readonly</b>. Si está en prueba, añade tu cuenta como usuario de prueba.</li><li>Crea un cliente OAuth de tipo <b>Aplicación web</b>. En «Orígenes de JavaScript autorizados» añade <code>${esc(location.origin)}</code>.</li><li>Copia su <b>ID de cliente</b> aquí. Esta aplicación no utiliza un secreto de cliente.</li></ol><a class="text-button" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Abrir Google Cloud</a></details><div class="notice">Google solicitará permiso de lectura de Drive. ANTOO consulta la carpeta elegida y sus subcarpetas. La autorización se conserva solo durante esta sesión. Los invitados no deben conectar su cuenta: tú publicas las películas para ellos desde Administrar.</div><p class="error" id="setup-error" role="alert"></p><div class="button-row"><button class="primary" id="save-drive-config">Guardar configuración</button><button class="secondary" id="disconnect-drive">Desconectar</button></div>`;document.body.append(setup);window.antooUI.hydrate(setup);setup.querySelector('.close').onclick=()=>setup.close();
- function openSetup(){if(!isAdmin())return;$('#root-input').value='https://drive.google.com/drive/folders/'+config.root;$('#client-input').value=config.clientId;$('#setup-error').textContent='';setup.showModal();}
- $('#drive-options').onclick=openSetup;
- $('#save-drive-config').onclick=()=>{if(!isAdmin())return;const root=parseRoot($('#root-input').value.trim()),id=$('#client-input').value.trim();if(!validId(root)||!/^\d+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(id)){$('#setup-error').textContent='Introduce una carpeta válida y el ID de cliente OAuth de tipo aplicación web.';return;}config.root=root;config.clientId=id;storeSet('noctra.drive.config',JSON.stringify(config));client=null;setup.close();status('Configuración guardada. Pulsa «Conectar Google Drive».');};
- async function loadGoogle(){if(window.google?.accounts?.oauth2)return;await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onload=resolve;s.onerror=()=>reject(Error('No se pudo cargar el inicio de sesión de Google. Comprueba tu conexión.'));document.head.append(s);});}
- // La API de Google se carga bajo demanda, solo para el administrador.
- $('#connect-drive').onclick=async()=>{if(!isAdmin())return;if(!config.clientId){openSetup();return;}try{await loadGoogle();}catch(e){status(e.message);return;}if(!client)client=google.accounts.oauth2.initTokenClient({client_id:config.clientId,scope:'https://www.googleapis.com/auth/drive.readonly',callback:r=>{if(r.error){status('Google no autorizó la conexión: '+r.error);return;}aborter?.abort();library=[];showLibrary();token=r.access_token;expires=Date.now()+Math.max(0,Number(r.expires_in)-60)*1000;$('#sync-drive').disabled=false;$('#connect-drive').textContent='Renovar acceso';scan();},error_callback:e=>status(e.type==='popup_closed'?'Se cerró la ventana de Google. Puedes volver a intentarlo.':'No se pudo abrir Google. Permite las ventanas emergentes para esta página.')});client.requestAccessToken({prompt:''});};
- $('#disconnect-drive').onclick=()=>{if(!isAdmin())return;if(token&&window.google?.accounts?.oauth2)google.accounts.oauth2.revoke(token,()=>{});token='';expires=0;aborter?.abort();library=[];showLibrary();$('#sync-drive').disabled=true;$('#connect-drive').textContent='Conectar Google Drive';status('Desconectado. El catálogo de Drive se eliminó de esta sesión.');setup.close();};
- async function api(path,params={},signal){if(!authorized())throw Error('Tu sesión de Google ha caducado. Pulsa «Conectar Google Drive» para renovarla.');const u=new URL('https://www.googleapis.com/drive/v3/'+path);Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,v));const r=await fetch(u,{headers:{Authorization:'Bearer '+token},signal});if(!r.ok){if(r.status===401){token='';throw Error('La sesión de Google caducó. Renueva el acceso.');}if(r.status===403)throw Error('Google ha limitado la solicitud o tu cuenta no tiene permiso. Comprueba los permisos y vuelve a intentarlo más tarde.');if(r.status===404)throw Error('Google no encuentra la carpeta o el archivo para esta cuenta.');throw Error('Google Drive no respondió correctamente ('+r.status+').');}return r.json();}
- function cleanTitle(name){return name.replace(/\.(mkv|mp4|webm|avi|mov|m4v|ts)$/i,'').replace(/[._]/g,' ').replace(/\b(?:2160p|1080p|720p|480p|web[- ]?dl|bdrip|bluray|full hd)\b/gi,'').replace(/\s+/g,' ').trim();}
- function showLibrary(){window.noctraScanLibrary=isAdmin()?library:[];render();}
- window.noctraShowLibrary=showLibrary;
- window.noctraSaveScanned=()=>storeSet('noctra.drive.favorites',JSON.stringify(library.filter(x=>x.saved).map(x=>x.fileId)));
  const episodeDialog=document.createElement('dialog');episodeDialog.id='episodes-dialog';episodeDialog.className='hbo-fullpage';document.body.append(episodeDialog);
  const episodeEditDialog=document.createElement('dialog');
  episodeEditDialog.id='noctra-episode-edit';
  episodeEditDialog.innerHTML='<div class="dialog-top"><h2>Editar episodio</h2><button class="close" type="button" aria-label="Cerrar" data-icon="close"></button></div>'+
- '<form class="noctra-episode-edit-form"><label>Nombre<input name="title" maxlength="150" required></label><label>Sinopsis<textarea name="description" maxlength="1200" rows="5"></textarea></label><p class="hint">Se conserva aunque vuelvas a leer Google Drive.</p><p id="noctra-episode-edit-error" role="alert"></p><div class="button-row"><button class="primary" type="submit">Guardar</button><button type="button" class="secondary" id="noctra-episode-cancel">Cancelar</button></div></form>';
+ '<form class="noctra-episode-edit-form"><label>Nombre<input name="title" maxlength="150" required></label><label>Sinopsis<textarea name="description" maxlength="1200" rows="5"></textarea></label><p class="hint">Se conserva aunque actualices el catálogo.</p><p id="noctra-episode-edit-error" role="alert"></p><div class="button-row"><button class="primary" type="submit">Guardar</button><button type="button" class="secondary" id="noctra-episode-cancel">Cancelar</button></div></form>';
  document.body.append(episodeEditDialog);window.antooUI.hydrate(episodeEditDialog);
  episodeEditDialog.querySelector('.close').onclick=()=>episodeEditDialog.close();
  episodeEditDialog.querySelector('#noctra-episode-cancel').onclick=()=>episodeEditDialog.close();
  function editEpisode(m,seriesName,items,seasonKey=null){
-   if(!isAdmin()||!m.cloud)return;
+   if(!isAdmin())return;
    const form=episodeEditDialog.querySelector('form');
    form.elements.title.value=m.episodeTitle||m.title;
    form.elements.description.value=m.episodeDescription||'';
@@ -129,13 +99,7 @@
    return [...group].sort((a,b)=>seasonRank(a[0])-seasonRank(b[0]))
      .map(([key,list])=>({key,label:seasonLabel(key),items:uniqueSeasonItems([...list].sort(compareEpisodes))}));
  }
- function seriesItems(name){
-   const seen=new Set();
-   return [...(window.noctraCloud?.movies||[]),...library].filter(m=>{
-     const id=m.fileId||m.id;
-     return m.seriesName===name&&!seen.has(id)&&seen.add(id);
-   });
- }
+ const seriesItems=name=>(window.noctraCloud?.movies||[]).filter(m=>m.seriesName===name);
  function locate(m){
    const seasons=seasonsOf(seriesItems(m?.seriesName)),number=episodeOf(m||{});
    const find=test=>{
@@ -200,7 +164,7 @@
      window.noctraPlayerFullscreen?.setReturnInfo?.(()=>openEpisodes(name,seriesItems(name),season.key,m));
    }
    if(episodeDialog.open)episodeDialog.close();
-   return m.cloud?window.noctraCloud.play(m,options):playMovie(m);
+   return window.noctraCloud.play(m,options);
  }
  const minutesLeft=entry=>entry?.duration>0?Math.max(1,Math.round((entry.duration-entry.position)/60)):0;
  // Lo que el reproductor necesita saber de una serie: título, vecinos y lista de episodios.
@@ -243,7 +207,7 @@
          m.episodeDescription&&el('span',{class:'noctra-episode-plot',text:m.episodeDescription}),
          isAdmin()&&el('small',{class:'noctra-episode-filename',text:m.filename||m.title}))));
    const tools=el('div',{class:'noctra-episode-tools'});
-   if(isAdmin()&&m.cloud)tools.append(el('button',{class:'secondary hbo-round noctra-episode-edit',type:'button',title:'Editar','aria-label':'Editar '+title,html:icon('edit'),onclick:()=>editEpisode(m,name,items,season)}));
+   if(isAdmin())tools.append(el('button',{class:'secondary hbo-round noctra-episode-edit',type:'button',title:'Editar','aria-label':'Editar '+title,html:icon('edit'),onclick:()=>editEpisode(m,name,items,season)}));
    if(cloud?.setWatched&&m.fileId){
      const seen=toggle({name:'Visto: '+title,compact:true,read:()=>cloud.isWatched(m),change:value=>cloud.setWatched(m,value),
        off:{icon:'eye',hint:'Marcar como visto'},on:{icon:'check',hint:'Visto. Pulsa para marcar como pendiente'}});
@@ -267,7 +231,7 @@
      const next=resumePoint(items);if(next)playEpisode(next.media,{from:'series'});
    }});
    const upNext=el('div',{class:'hbo-page-progress'});
-   const save=items[0].cloud&&cloud?.saveFavorite&&toggle({name:'Mi lista',read:()=>items.some(m=>m.saved),change:()=>cloud.saveFavorite(items[0]),
+   const save=cloud?.saveFavorite&&toggle({name:'Mi lista',read:()=>items.some(m=>m.saved),change:()=>cloud.saveFavorite(items[0]),
      off:{icon:'plus',text:'Mi lista',hint:'Añadir a Mi lista'},on:{icon:'check',text:'En mi lista',hint:'Quitar de Mi lista'}});
 
    const list=el('div',{class:'episode-list noctra-episode-catalog',id:'noctra-season-episode-list'});
@@ -332,23 +296,4 @@
    else window.antooRoutes?.series?.(name,items);
  }
  window.noctraOpenEpisodes=openEpisodes;
-
- async function scan(){if(!isAdmin())return;if(scanning)return;if(!authorized()){status('Conecta Google Drive para actualizar.');return;}scanning=true;$('#sync-drive').textContent='Cancelar';$('#sync-drive').disabled=false;aborter=new AbortController();const signal=aborter.signal,found=[],queue=[{id:config.root,path:[]}],visited=new Set();let scanned=0;
- try{await api('files/'+config.root,{fields:'id,name,mimeType',supportsAllDrives:'true'},signal);
- while(queue.length){const folder=queue.shift();if(visited.has(folder.id))continue;visited.add(folder.id);let next='';do{const data=await api('files',{q:`'${folder.id}' in parents and trashed = false`,fields:'nextPageToken,incompleteSearch,files(id,name,mimeType,size,videoMediaMetadata,shortcutDetails)',pageSize:'1000',pageToken:next,includeItemsFromAllDrives:'true',supportsAllDrives:'true'},signal);if(data.incompleteSearch)throw Error('Drive devolvió una búsqueda incompleta. Conservamos el catálogo anterior para evitar omisiones.');for(const f of data.files||[]){if(f.mimeType===FOLDER)queue.push({id:f.id,path:[...folder.path,f.name]});else if(f.mimeType?.startsWith('video/')||/\.(mkv|mp4|webm|avi|mov|m4v|ts)$/i.test(f.name)){const seriesAt=folder.path.findIndex(p=>/^series?$/i.test(p));const m={id:'gdrive-'+f.id,fileId:f.id,title:cleanTitle(f.name),filename:f.name,genre:'Otros',drive:`https://drive.google.com/file/d/${f.id}/view`,variants:[],saved:false,added:0,connected:true,poster:'',path:folder.path.join(' / '),seriesName:seriesAt>=0?folder.path[seriesAt+1]||'Series':'',width:f.videoMediaMetadata?.width||null,height:f.videoMediaMetadata?.height||null,size:Number(f.size||0)};found.push(m);}}next=data.nextPageToken||'';status(`Explorando ${folder.path.join(' / ')||'carpeta principal'} · ${found.length} videos encontrados`);}while(next);scanned++;}
- const favorites=new Set(storedJSON('noctra.drive.favorites',[]));library=found.map(m=>({...m,saved:favorites.has(m.fileId)}));lastScan=new Date().toLocaleTimeString('es');status(`${library.length} videos · ${scanned} carpetas · Actualizado a las ${lastScan}`);showLibrary();
- }catch(e){status(e.name==='AbortError'?'Exploración cancelada. Se conserva el catálogo anterior.':e.message);}finally{scanning=false;$('#sync-drive').textContent='Actualizar';}}
- $('#sync-drive').onclick=()=>{if(!isAdmin())return;scanning?aborter.abort():scan();};
- // Folder lists stay in memory: never publish a snapshot of private Drive contents.
- // El acceso solo se renueva cuando alguien pulsa el botón; el permiso de Google nunca se guarda.
- setInterval(()=>{if(token&&!authorized()){token='';status('La sesión de Google caducó. Renueva el acceso para seguir leyendo Drive.');}},30000);
- // Mover los controles Google al diálogo privado de administración.
- window.noctraDriveAdmin={
-   mount(target){
-     if(!isAdmin()||!target)return;
-     target.append(panel);
-     panel.hidden=false;
-   },
-   openSetup(){if(isAdmin())openSetup();}
- };
 })();

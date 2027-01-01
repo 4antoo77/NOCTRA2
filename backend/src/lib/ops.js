@@ -8,6 +8,8 @@ const BACKUP_KEEP = 30;
 const BACKUP_TABLES = [
   'users',
   'catalog',
+  'catalog_hidden',
+  'drive_files',
   'metadata_match',
   'episode_metadata',
   'title_suggestions',
@@ -115,12 +117,22 @@ export async function healthReport(db, env, refresh = false) {
     drive: drive || { configured: driveConfigured(env), ok: null, error: 'Aún sin comprobar.' },
     backup: {
       configured: !!env.BACKUPS,
-      last: backup
+      last: backup,
+      okAt: lastGoodBackup(backup)
     },
     alerts: !!env.ALERT_WEBHOOK_URL
   });
 }
 
+const backupKey = time => `${BACKUP_PREFIX}${time.toISOString().slice(0, 10)}.json`;
+// Fecha de la última copia que salió bien, aunque después haya fallado alguna.
+const lastGoodBackup = state => state?.okAt || (state?.ok ? state.updatedAt : 0);
+// Una copia al día, desde las 07:00 UTC. Si falla o se salta, se vuelve a intentar a la hora siguiente.
+export async function backupDue(db, env, time = new Date()) {
+  if (!env.BACKUPS || time.getUTCHours() < 7) return false;
+  const last = await getState(db, 'last_backup');
+  return !(last?.ok && last.key === backupKey(time));
+}
 // Copia de seguridad en JSON de las tablas importantes a un bucket R2 (binding BACKUPS).
 export async function backupDatabase(db, env) {
   if (!env.BACKUPS)
@@ -136,8 +148,7 @@ export async function backupDatabase(db, env) {
       // La tabla aún no existe (se crea al usarse por primera vez).
     }
   }
-  const stamp = new Date().toISOString().slice(0, 10);
-  const key = `${BACKUP_PREFIX}${stamp}.json`;
+  const key = backupKey(new Date());
   await env.BACKUPS.put(key, JSON.stringify(data), { httpMetadata: { contentType: 'application/json' } });
   // Conserva solo las últimas BACKUP_KEEP copias.
   const listed = await env.BACKUPS.list({ prefix: BACKUP_PREFIX });
@@ -146,17 +157,24 @@ export async function backupDatabase(db, env) {
     .sort()
     .slice(0, -BACKUP_KEEP);
   if (old.length) await env.BACKUPS.delete(old);
-  const info = { key, rows, tables: Object.keys(data.tables).length, ok: true };
+  const info = { key, rows, tables: Object.keys(data.tables).length, ok: true, okAt: now() };
   await setState(db, 'last_backup', info);
   return info;
 }
 export async function runBackup(db, env) {
+  const previous = await getState(db, 'last_backup');
   try {
     return await backupDatabase(db, env);
   } catch (e) {
     const message = e instanceof HttpError ? e.message : 'Error inesperado al crear la copia.';
-    await setState(db, 'last_backup', { ok: false, error: message });
-    await sendAlert(env, 'ANTOO: falló la copia de seguridad diaria. ' + message);
+    await setState(db, 'last_backup', {
+      ok: false,
+      error: message,
+      key: previous?.key || '',
+      okAt: lastGoodBackup(previous)
+    });
+    // Se avisa al empezar a fallar, no en cada intento.
+    if (previous?.ok !== false) await sendAlert(env, 'ANTOO: falló la copia de seguridad diaria. ' + message);
     throw e;
   }
 }

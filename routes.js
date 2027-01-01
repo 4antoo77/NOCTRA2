@@ -44,20 +44,21 @@
    if(dialog?.open)dialog.close();
    if(layer(currentPath()))navigate(sectionPath(),true);
  }
- // El reproductor también es un paso: «Atrás» lo cierra sin salir de la ficha.
- const player=document.getElementById('player');
+ // Lo que tapa la página (el reproductor, el panel de administrar) también es un paso: «Atrás» lo cierra sin salir
+ // de donde estabas. «inner» cierra antes lo que haya abierto dentro; si cerró algo, el paso se queda.
+ const player=document.getElementById('player'),steps=[];
  let retiring=false;
- new MutationObserver(()=>{
-   if(player.open){if(!history.state?.player)try{history.pushState({...history.state,player:true},'',location.href);}catch{}}
-   else if(history.state?.player){retiring=true;history.back();}
- }).observe(player,{attributes:true,attributeFilter:['open']});
- // Al recargar con algo puesto, el paso del reproductor ya no tiene sentido.
- if(history.state?.player){retiring=true;history.back();}
- const catalog=()=>[
-   ...(window.noctraCloud?.movies||[]),
-   ...((window.noctraCloud?.user?.role==='admin'&&typeof movies!=='undefined')?movies:[]),
-   ...(window.noctraScanLibrary||[])
- ];
+ function step(node,name,inner){
+   steps.push({node,name,inner});
+   new MutationObserver(()=>{
+     if(node.open){if(!history.state?.[name])try{history.pushState({...history.state,[name]:true},'',location.href);}catch{}}
+     else if(history.state?.[name]){retiring=true;history.back();}
+   }).observe(node,{attributes:true,attributeFilter:['open']});
+ }
+ step(player,'player');
+ // Al recargar con algo puesto, su paso ya no tiene sentido.
+ if(history.state?.player||history.state?.admin){retiring=true;history.back();}
+ const catalog=()=>window.noctraCloud?.movies||[];
  function groups(){
    const out=new Map();
    for(const m of catalog()){
@@ -139,16 +140,17 @@
    // Cambiar de temporada o de episodio no suma pasos al historial.
    season(name,items,key){navigate(seasonPath(name,items,key),layer(currentPath()));},
    episode(m,name,items,key){navigate(episodePath(m,name,items,key),layer(currentPath()));},
-   back,
+   back,step,
    onCatalogReady(){installCloseHandlers();if(!ready){ready=true;restore(true);}},
    restore
  };
  window.antooRoutes=api;
  window.addEventListener('popstate',()=>{
-   // El reproductor retiró su propio paso al cerrarse: no hay nada que mover.
+   // Al cerrarse, retiró su propio paso: no hay nada que mover.
    if(retiring){retiring=false;return;}
-   if(player.open&&!history.state?.player){player.close();return;}
-   restore();
+   const covering=steps.find(x=>x.node.open&&!history.state?.[x.name]);
+   if(!covering)return restore();
+   if(covering.inner?.()){retiring=true;history.forward();}else covering.node.close();
  });
  // Details already exist at startup; the episodes dialog is created on login.
  function installCloseHandlers(){

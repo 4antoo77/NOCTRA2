@@ -28,6 +28,7 @@ export function validateMovie(x) {
 }
 export const metadataKey = m =>
   m.seriesName ? 'tv:' + m.seriesName.toLocaleLowerCase('es').trim() : 'movie:' + m.fileId;
+export const METADATA_KEY = /^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/;
 export const METADATA_MATCH_VERSION = 4;
 // Review items found by an older matcher can automatically be retried once
 // after an improved matching algorithm is deployed.
@@ -57,20 +58,38 @@ export async function metadataRows(db) {
     return [];
   }
 }
+// Títulos que el administrador ocultó: siguen en Drive y en el panel, pero no en la página.
+export async function ensureHiddenTable(db) {
+  await db
+    .prepare(
+      'CREATE TABLE IF NOT EXISTS catalog_hidden (item_key TEXT PRIMARY KEY, created_at INTEGER NOT NULL)'
+    )
+    .run();
+}
+export async function hiddenKeys(db) {
+  try {
+    const r = await db.prepare('SELECT item_key FROM catalog_hidden').all();
+    return new Set((r.results || []).map(x => x.item_key));
+  } catch {
+    return new Set();
+  }
+}
 export async function getCatalog(db) {
-  const [r, metadata, episodes] = await Promise.all([
+  const [r, metadata, episodes, hidden] = await Promise.all([
     db
       .prepare(
         'SELECT id,title,genre,year,description,poster,file_id AS fileId,series_name AS seriesName,path,height,size,updated_at AS addedAt FROM catalog ORDER BY updated_at DESC'
       )
       .all(),
     metadataRows(db),
-    episodeMetadataRows(db)
+    episodeMetadataRows(db),
+    hiddenKeys(db)
   ]);
   const episodeMap = new Map(episodes.map(x => [x.fileId, x]));
   const statuses = new Map(metadata.map(x => [x.item_key, x]));
+  const visible = (r.results || []).filter(m => !hidden.has(metadataKey(m)));
   return json({
-    movies: (r.results || []).map(m => {
+    movies: visible.map(m => {
       const meta = statuses.get(metadataKey(m));
       let extra = {};
       if (meta) {
@@ -99,6 +118,7 @@ export async function getCatalog(db) {
     })
   });
 }
+// Publicación completa que usaba el panel anterior. Se conserva para poder volver a esa versión de la web.
 export async function saveCatalog(db, req) {
   const v = await input(req),
     list = Array.isArray(v) ? v : v.movies;

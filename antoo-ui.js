@@ -66,6 +66,12 @@
     eyeOff: '<path d="M10.73 5.08a10.74 10.74 0 0 1 11.2 6.57 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-1.44 2.49"/><path d="M14.08 14.16a3 3 0 0 1-4.24-4.24"/><path d="M17.48 17.5a10.75 10.75 0 0 1-15.42-5.15 1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.45-5.14"/><path d="m2 2 20 20"/>',
     offline: '<path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2-1.52"/><path d="M2 8.82a15 15 0 0 1 4.18-2.64"/><path d="M22 8.82a15 15 0 0 0-11.29-3.76"/><path d="m2 2 20 20"/>',
     download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+    folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>',
+    external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    copy: '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/>',
+    minus: '<path d="M5 12h14"/>',
+    activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    server: '<rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01"/><path d="M6 17.5h.01"/>',
     star: `<path d="m12 2.8 2.8 5.8 6.4.9-4.6 4.5 1.1 6.3L12 17.3l-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z" ${FILL}/>`
   };
 
@@ -117,6 +123,18 @@
   }
 
   const plural = (count, one, many) => count + ' ' + (count === 1 ? one : many);
+
+  // «hace 5 min», y a partir de una semana la fecha. Acepta segundos o milisegundos.
+  function ago(time) {
+    const stamp = Number(time), date = new Date(stamp < 1e12 ? stamp * 1000 : stamp);
+    if (!stamp || Number.isNaN(date.getTime())) return '';
+    const seconds = (Date.now() - date.getTime()) / 1000;
+    if (seconds < 60) return 'hace un momento';
+    if (seconds < 3600) return 'hace ' + Math.floor(seconds / 60) + ' min';
+    if (seconds < 86400) return 'hace ' + Math.floor(seconds / 3600) + ' h';
+    if (seconds < 604800) return 'hace ' + plural(Math.floor(seconds / 86400), 'día', 'días');
+    return 'el ' + date.toLocaleDateString('es-HN', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
 
   // ── Imágenes ──
   // Solo direcciones HTTPS; las de TMDB se piden en el tamaño indicado (w500, w1280, original…).
@@ -189,6 +207,6 @@
       el('div', { class: 'hbo-page-body' }, body));
   }
 
-  window.antooUI = Object.freeze({ icon, el, hydrate, length, timeLeft, plural, image, wideImage, facts, toggle, page, LONG_TITLE });
+  window.antooUI = Object.freeze({ icon, el, hydrate, length, timeLeft, plural, ago, image, wideImage, facts, toggle, page, LONG_TITLE });
   hydrate();
 })();

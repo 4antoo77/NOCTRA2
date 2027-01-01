@@ -1,4 +1,5 @@
 import { enc, now, b64url, timingSafeEqualStr, HttpError, json, fail } from './util.js';
+import { hiddenKeys, metadataKey } from './catalog.js';
 
 export async function hmac(env, s) {
   const k = await crypto.subtle.importKey(
@@ -10,7 +11,7 @@ export async function hmac(env, s) {
   );
   return b64url(new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(s))));
 }
-export async function signStream(db, env, id, url) {
+export async function signStream(db, env, id, url, me) {
   if (
     !env.GOOGLE_CLIENT_ID ||
     !env.GOOGLE_CLIENT_SECRET ||
@@ -18,8 +19,13 @@ export async function signStream(db, env, id, url) {
     !env.STREAM_SIGNING_KEY
   )
     return fail('El administrador aún no ha configurado la reproducción privada.', 503);
-  const m = await db.prepare('SELECT id FROM catalog WHERE id=?').bind(id).first();
-  if (!m) return fail('Película no encontrada', 404);
+  const m = await db
+    .prepare('SELECT file_id AS fileId,series_name AS seriesName FROM catalog WHERE id=?')
+    .bind(id)
+    .first();
+  // Un título oculto solo lo puede abrir el administrador.
+  if (!m || (me?.role !== 'admin' && (await hiddenKeys(db)).has(metadataKey(m))))
+    return fail('Película no encontrada', 404);
   const expires = now() + 4 * 3600;
   const signature = await hmac(env, `${id}:${expires}`);
   return json({
@@ -29,6 +35,10 @@ export async function signStream(db, env, id, url) {
 }
 export let cachedDriveToken = { accessToken: '', expiresAt: 0, key: '' };
 export let pendingDriveToken = null;
+// Google puede anular el acceso antes de tiempo: al recibir un 401 se olvida y se pide otro.
+export function resetDriveToken() {
+  cachedDriveToken = { accessToken: '', expiresAt: 0, key: '' };
+}
 export async function getDriveAccessToken(env) {
   const cacheKey = env.GOOGLE_CLIENT_ID + ':' + env.GOOGLE_REFRESH_TOKEN.slice(-12);
   if (
@@ -124,7 +134,7 @@ export async function playMedia(req, env, db, id, url) {
   };
   let upstream = await fetchUpstream(accessToken);
   if (upstream.status === 401) {
-    cachedDriveToken = { accessToken: '', expiresAt: 0, key: '' };
+    resetDriveToken();
     accessToken = await getDriveAccessToken(env);
     upstream = await fetchUpstream(accessToken);
   }

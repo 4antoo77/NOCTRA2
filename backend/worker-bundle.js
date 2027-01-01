@@ -247,745 +247,6 @@ async function setup(db, req, env) {
   return json({ ok: true, message: "Administrador creado. Inicia sesi\xF3n." }, 201);
 }
 
-// src/lib/stream.js
-async function hmac(env, s) {
-  const k = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(env.STREAM_SIGNING_KEY),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign", "verify"]
-  );
-  return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(s))));
-}
-async function signStream(db, env, id, url) {
-  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REFRESH_TOKEN || !env.STREAM_SIGNING_KEY)
-    return fail("El administrador a\xFAn no ha configurado la reproducci\xF3n privada.", 503);
-  const m = await db.prepare("SELECT id FROM catalog WHERE id=?").bind(id).first();
-  if (!m) return fail("Pel\xEDcula no encontrada", 404);
-  const expires = now() + 4 * 3600;
-  const signature = await hmac(env, `${id}:${expires}`);
-  return json({
-    url: `${url.origin}/api/media/${encodeURIComponent(id)}?expires=${expires}&signature=${signature}`,
-    expiresAt: expires
-  });
-}
-var cachedDriveToken = { accessToken: "", expiresAt: 0, key: "" };
-var pendingDriveToken = null;
-async function getDriveAccessToken(env) {
-  const cacheKey = env.GOOGLE_CLIENT_ID + ":" + env.GOOGLE_REFRESH_TOKEN.slice(-12);
-  if (cachedDriveToken.accessToken && cachedDriveToken.key === cacheKey && cachedDriveToken.expiresAt > now() + 60) {
-    return cachedDriveToken.accessToken;
-  }
-  if (pendingDriveToken) return pendingDriveToken;
-  pendingDriveToken = (async () => {
-    const body = new URLSearchParams({
-      client_id: env.GOOGLE_CLIENT_ID,
-      client_secret: env.GOOGLE_CLIENT_SECRET,
-      refresh_token: env.GOOGLE_REFRESH_TOKEN,
-      grant_type: "refresh_token"
-    });
-    const r = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body
-    });
-    if (!r.ok) throw new HttpError(502, "No se pudo renovar el acceso privado a Google Drive.");
-    const t = await r.json();
-    if (!t.access_token) throw new HttpError(502, "Google no autoriz\xF3 el acceso.");
-    const ttl = Math.max(120, Math.min(3600, Number(t.expires_in) || 3500));
-    cachedDriveToken = { accessToken: t.access_token, expiresAt: now() + ttl, key: cacheKey };
-    return t.access_token;
-  })().finally(() => {
-    pendingDriveToken = null;
-  });
-  return pendingDriveToken;
-}
-async function driveError(upstream) {
-  let reason = "";
-  try {
-    const body = await upstream.json();
-    reason = body?.error?.errors?.[0]?.reason || body?.error?.status || "";
-  } catch {
-  }
-  const quota = /quota|ratelimit|dailylimit/i.test(reason);
-  if (upstream.status === 404)
-    return fail("El archivo ya no est\xE1 disponible en Google Drive.", 404, { code: "DRIVE_NOT_FOUND" });
-  if (quota || upstream.status === 429)
-    return fail(
-      "Google Drive alcanz\xF3 su l\xEDmite de descargas para este archivo. Int\xE9ntalo de nuevo en unas horas.",
-      429,
-      { code: "DRIVE_QUOTA" }
-    );
-  if (upstream.status === 403)
-    return fail("Google Drive no permite leer este archivo. Avisa al administrador.", 403, {
-      code: "DRIVE_FORBIDDEN"
-    });
-  return fail(`Google Drive no pudo enviar este archivo (${upstream.status}).`, 502, { code: "DRIVE_ERROR" });
-}
-async function playMedia(req, env, db, id, url) {
-  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REFRESH_TOKEN || !env.STREAM_SIGNING_KEY)
-    return fail("Servidor de reproducci\xF3n no configurado.", 503);
-  const exp = Number(url.searchParams.get("expires"));
-  const sig = url.searchParams.get("signature") || "";
-  if (!Number.isInteger(exp) || exp < now() || exp > now() + 4 * 3600 + 60 || sig.length < 40)
-    return fail("Enlace de reproducci\xF3n no v\xE1lido o caducado.", 403);
-  const expected = await hmac(env, `${id}:${exp}`);
-  if (!timingSafeEqualStr(expected, sig)) return fail("Firma inv\xE1lida.", 403);
-  const m = await db.prepare("SELECT file_id FROM catalog WHERE id=?").bind(id).first();
-  if (!m) return fail("Pel\xEDcula inexistente.", 404);
-  let accessToken;
-  try {
-    accessToken = await getDriveAccessToken(env);
-  } catch (e) {
-    console.error("[ALERT] No se pudo obtener el acceso a Google Drive:", e?.message);
-    return fail(
-      "La reproducci\xF3n no est\xE1 disponible por un problema de acceso con Google Drive. Avisa al administrador.",
-      503,
-      {
-        code: "DRIVE_AUTH"
-      }
-    );
-  }
-  const mediaUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(m.file_id)}?alt=media`;
-  const range = req.headers.get("Range");
-  const fetchUpstream = (tok) => {
-    const gh = new Headers({ Authorization: "Bearer " + tok });
-    if (range) gh.set("Range", range);
-    return fetch(mediaUrl, { headers: gh, method: req.method });
-  };
-  let upstream = await fetchUpstream(accessToken);
-  if (upstream.status === 401) {
-    cachedDriveToken = { accessToken: "", expiresAt: 0, key: "" };
-    accessToken = await getDriveAccessToken(env);
-    upstream = await fetchUpstream(accessToken);
-  }
-  if (!upstream.ok && upstream.status !== 206) return driveError(upstream);
-  const outgoing = new Headers({
-    "Cache-Control": "private, no-store",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    Vary: "Origin",
-    "Access-Control-Allow-Origin": env.PAGES_ORIGIN,
-    "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, Content-Type, ETag"
-  });
-  for (const h of ["content-length", "content-range", "content-type", "accept-ranges", "etag"]) {
-    const v = upstream.headers.get(h);
-    if (v) outgoing.set(h, v);
-  }
-  outgoing.set("Content-Disposition", "inline");
-  return new Response(req.method === "HEAD" ? null : upstream.body, {
-    status: upstream.status,
-    headers: outgoing
-  });
-}
-
-// src/lib/ops.js
-var BACKUP_PREFIX = "backups/";
-var BACKUP_KEEP = 30;
-var BACKUP_TABLES = [
-  "users",
-  "catalog",
-  "metadata_match",
-  "episode_metadata",
-  "title_suggestions",
-  "watch_progress",
-  "profiles",
-  "profile_progress",
-  "profile_favorites",
-  "profile_watched",
-  "profile_photos"
-];
-async function ensureAppState(db) {
-  await db.prepare(
-    "CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)"
-  ).run();
-}
-async function getState(db, key) {
-  await ensureAppState(db);
-  const row = await db.prepare("SELECT value,updated_at FROM app_state WHERE key=?").bind(key).first();
-  if (!row) return null;
-  try {
-    return { ...JSON.parse(row.value), updatedAt: row.updated_at };
-  } catch {
-    return null;
-  }
-}
-async function setState(db, key, value) {
-  await ensureAppState(db);
-  await db.prepare(
-    "INSERT INTO app_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
-  ).bind(key, JSON.stringify(value), now()).run();
-}
-function driveConfigured(env) {
-  return !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
-}
-async function checkDriveHealth(env) {
-  if (!driveConfigured(env))
-    return { configured: false, ok: false, error: "Google Drive no est\xE1 configurado." };
-  try {
-    const token = await getDriveAccessToken(env);
-    const r = await fetch(
-      "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress),storageQuota(limit,usage)",
-      {
-        headers: { Authorization: "Bearer " + token }
-      }
-    );
-    if (!r.ok) return { configured: true, ok: false, error: `Google Drive respondi\xF3 ${r.status}.` };
-    const about = await r.json().catch(() => ({}));
-    const q = about.storageQuota || {};
-    return { configured: true, ok: true, usage: Number(q.usage) || 0, limit: Number(q.limit) || 0 };
-  } catch (e) {
-    return {
-      configured: true,
-      ok: false,
-      error: e instanceof HttpError ? e.message : "No se pudo contactar con Google."
-    };
-  }
-}
-async function sendAlert(env, text) {
-  console.error("[ALERT] " + text);
-  if (!env.ALERT_WEBHOOK_URL || !/^https:\/\//.test(env.ALERT_WEBHOOK_URL)) return false;
-  try {
-    const r = await fetch(env.ALERT_WEBHOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: text, text })
-    });
-    return r.ok;
-  } catch (e) {
-    console.error("No se pudo enviar la alerta:", e);
-    return false;
-  }
-}
-async function runHealthCheck(db, env) {
-  const previous = await getState(db, "drive_health");
-  const result = { ...await checkDriveHealth(env), checkedAt: now() };
-  await setState(db, "drive_health", result);
-  if (result.configured && !result.ok && (!previous || previous.ok !== false)) {
-    await sendAlert(
-      env,
-      `ANTOO: Google Drive dej\xF3 de funcionar. ${result.error} Revisa GOOGLE_REFRESH_TOKEN.`
-    );
-  } else if (result.ok && previous && previous.ok === false) {
-    await sendAlert(env, "ANTOO: Google Drive volvi\xF3 a funcionar.");
-  }
-  return result;
-}
-async function healthReport(db, env, refresh = false) {
-  const drive = refresh ? await runHealthCheck(db, env) : await getState(db, "drive_health");
-  const backup = await getState(db, "last_backup");
-  return json({
-    drive: drive || { configured: driveConfigured(env), ok: null, error: "A\xFAn sin comprobar." },
-    backup: {
-      configured: !!env.BACKUPS,
-      last: backup
-    },
-    alerts: !!env.ALERT_WEBHOOK_URL
-  });
-}
-async function backupDatabase(db, env) {
-  if (!env.BACKUPS)
-    throw new HttpError(503, "Copias de seguridad sin configurar: falta el bucket R2 BACKUPS.");
-  const data = { version: 1, createdAt: now(), tables: {} };
-  let rows = 0;
-  for (const table of BACKUP_TABLES) {
-    try {
-      const r = await db.prepare(`SELECT * FROM ${table}`).all();
-      data.tables[table] = r.results || [];
-      rows += data.tables[table].length;
-    } catch {
-    }
-  }
-  const stamp = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const key = `${BACKUP_PREFIX}${stamp}.json`;
-  await env.BACKUPS.put(key, JSON.stringify(data), { httpMetadata: { contentType: "application/json" } });
-  const listed = await env.BACKUPS.list({ prefix: BACKUP_PREFIX });
-  const old = (listed.objects || []).map((o) => o.key).sort().slice(0, -BACKUP_KEEP);
-  if (old.length) await env.BACKUPS.delete(old);
-  const info = { key, rows, tables: Object.keys(data.tables).length, ok: true };
-  await setState(db, "last_backup", info);
-  return info;
-}
-async function runBackup(db, env) {
-  try {
-    return await backupDatabase(db, env);
-  } catch (e) {
-    const message = e instanceof HttpError ? e.message : "Error inesperado al crear la copia.";
-    await setState(db, "last_backup", { ok: false, error: message });
-    await sendAlert(env, "ANTOO: fall\xF3 la copia de seguridad diaria. " + message);
-    throw e;
-  }
-}
-async function backupEndpoint(db, env) {
-  try {
-    return json(await runBackup(db, env));
-  } catch (e) {
-    if (e instanceof HttpError) return fail(e.message, e.status);
-    throw e;
-  }
-}
-
-// src/lib/suggestions.js
-async function ensureSuggestionTable(db) {
-  await db.prepare(
-    "CREATE TABLE IF NOT EXISTS title_suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL, media_type TEXT NOT NULL CHECK(media_type IN ('movie','tv')), year TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','added','declined')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
-  ).run();
-  await db.prepare(
-    "CREATE INDEX IF NOT EXISTS idx_title_suggestions_status_created ON title_suggestions(status,created_at DESC)"
-  ).run();
-  await db.prepare(
-    "CREATE INDEX IF NOT EXISTS idx_title_suggestions_user_created ON title_suggestions(user_id,created_at DESC)"
-  ).run();
-}
-async function submitSuggestion(db, req, me) {
-  const v = await input(req), title = String(v.title || "").trim(), type = String(v.type || ""), year = String(v.year || "").trim(), note = String(v.note || "").trim();
-  if (title.length < 2 || title.length > 120)
-    return fail("El t\xEDtulo debe tener entre 2 y 120 caracteres.", 400);
-  if (!["movie", "tv"].includes(type)) return fail("Selecciona pel\xEDcula o serie.", 400);
-  if (year && !/^\d{4}$/.test(year)) return fail("El a\xF1o debe tener cuatro d\xEDgitos.", 400);
-  if (note.length > 500) return fail("La nota puede tener m\xE1ximo 500 caracteres.", 400);
-  const recent = await db.prepare("SELECT COUNT(*) AS total FROM title_suggestions WHERE user_id=? AND created_at>?").bind(me.id, now() - DAY).first();
-  if (Number(recent?.total || 0) >= 10) return fail("Puedes enviar hasta 10 sugerencias cada 24 horas.", 429);
-  const result = await db.prepare(
-    "INSERT INTO title_suggestions(user_id,title,media_type,year,note,status,created_at,updated_at) VALUES(?,?,?,?,?,'pending',?,?)"
-  ).bind(me.id, title, type, year, note, now(), now()).run();
-  return json({ ok: true, id: result.meta?.last_row_id || null }, 201);
-}
-async function ownSuggestions(db, me) {
-  const rows = await db.prepare(
-    "SELECT id,title,media_type AS type,year,note,status,created_at AS createdAt FROM title_suggestions WHERE user_id=? ORDER BY created_at DESC LIMIT 50"
-  ).bind(me.id).all();
-  return json({ suggestions: rows.results || [] });
-}
-async function listSuggestions(db) {
-  const rows = await db.prepare(
-    "SELECT s.id,s.title,s.media_type AS type,s.year,s.note,s.status,s.created_at AS createdAt,u.username FROM title_suggestions s JOIN users u ON u.id=s.user_id ORDER BY CASE s.status WHEN 'pending' THEN 0 WHEN 'added' THEN 1 ELSE 2 END,s.created_at DESC LIMIT 500"
-  ).all();
-  return json({ suggestions: rows.results || [] });
-}
-async function updateSuggestion(db, req, id) {
-  const v = await input(req), status = String(v.status || "");
-  if (!Number.isInteger(id) || id < 1 || !["pending", "added", "declined"].includes(status))
-    return fail("Estado de sugerencia inv\xE1lido.", 400);
-  const result = await db.prepare("UPDATE title_suggestions SET status=?,updated_at=? WHERE id=?").bind(status, now(), id).run();
-  if (!result.meta?.changes) return fail("La sugerencia no existe.", 404);
-  return json({ ok: true });
-}
-
-// src/lib/profiles.js
-var MAX_PROFILES = 5;
-var MAX_FAVORITES = 1e3;
-var AVATARS = [
-  "a1",
-  "a2",
-  "a3",
-  "a4",
-  "a5",
-  "a6",
-  "a7",
-  "a8",
-  "a9",
-  "a10",
-  "a11",
-  "a12",
-  "user",
-  "photo"
-];
-var MAX_PHOTO_CHARS = 16e4;
-var PHOTO_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
-var FILE_KEY = /^[A-Za-z0-9_-]{10,150}$/;
-var SERIES_KEY = /^tv:.{1,180}$/s;
-async function ensureProfileTables(db) {
-  await db.batch([
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, avatar TEXT NOT NULL DEFAULT 'a1', created_at INTEGER NOT NULL)"
-    ),
-    db.prepare("CREATE INDEX IF NOT EXISTS idx_profiles_user ON profiles(user_id,id)"),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS profile_progress (profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, media_id TEXT NOT NULL, position REAL NOT NULL DEFAULT 0, duration REAL NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY(profile_id,media_id))"
-    ),
-    db.prepare(
-      "CREATE INDEX IF NOT EXISTS idx_profile_progress_updated ON profile_progress(profile_id,updated_at DESC)"
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS profile_favorites (profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, item_key TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(profile_id,item_key))"
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS profile_photos (profile_id INTEGER PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE, photo TEXT NOT NULL, updated_at INTEGER NOT NULL)"
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS profile_watched (profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, media_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(profile_id,media_id))"
-    )
-  ]);
-}
-var cleanName = (v) => typeof v === "string" ? v.normalize("NFC").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim() : "";
-var publicProfile = (p) => {
-  const out = { id: Number(p.id), name: p.name, avatar: p.avatar };
-  if (p.photo) out.photo = p.photo;
-  return out;
-};
-var sameName = (a, b) => a.toLocaleLowerCase("es") === b.toLocaleLowerCase("es");
-async function listProfiles(db, me) {
-  await ensureProfileTables(db);
-  const select = () => db.prepare(
-    "SELECT p.id,p.name,p.avatar,f.photo AS photo FROM profiles p LEFT JOIN profile_photos f ON f.profile_id=p.id WHERE p.user_id=? ORDER BY p.id"
-  ).bind(me.id).all().then((r) => r.results || []);
-  let rows = await select();
-  if (!rows.length) {
-    const r = await db.prepare("INSERT INTO profiles(user_id,name,avatar,created_at) VALUES(?,?,'user',?)").bind(me.id, cleanName(me.username).slice(0, 24) || "Perfil", now()).run();
-    try {
-      await db.prepare(
-        "INSERT OR IGNORE INTO profile_progress(profile_id,media_id,position,duration,updated_at) SELECT ?,media_id,position,duration,updated_at FROM watch_progress WHERE user_id=?"
-      ).bind(r.meta.last_row_id, me.id).run();
-    } catch {
-    }
-    rows = await select();
-  }
-  return rows;
-}
-async function resolveProfile(db, request, me) {
-  const rows = await listProfiles(db, me);
-  const wanted = Number(request.headers.get("X-Profile"));
-  return rows.find((p) => Number(p.id) === wanted) || rows[0];
-}
-async function profilesIndex(db, me) {
-  const rows = await listProfiles(db, me);
-  return json({ profiles: rows.map(publicProfile), max: MAX_PROFILES, avatars: AVATARS });
-}
-async function createProfile(db, request, me) {
-  const rows = await listProfiles(db, me);
-  if (rows.length >= MAX_PROFILES)
-    return fail("Cada cuenta admite hasta " + MAX_PROFILES + " perfiles.", 400);
-  const v = await input(request);
-  const name = cleanName(v.name).slice(0, 24);
-  if (name.length < 1) return fail("Escribe un nombre para el perfil.", 400);
-  if (rows.some((p) => sameName(p.name, name))) return fail("Ya tienes un perfil con ese nombre.", 409);
-  const avatar = AVATARS.includes(v.avatar) && v.avatar !== "user" && v.avatar !== "photo" ? v.avatar : "a" + (1 + rows.length % 12);
-  const r = await db.prepare("INSERT INTO profiles(user_id,name,avatar,created_at) VALUES(?,?,?,?)").bind(me.id, name, avatar, now()).run();
-  return json({ profile: { id: r.meta.last_row_id, name, avatar } }, 201);
-}
-async function updateProfile(db, request, me, id) {
-  const rows = await listProfiles(db, me);
-  const p = rows.find((x) => Number(x.id) === id);
-  if (!p) return fail("Perfil inexistente.", 404);
-  const v = await input(request);
-  let name = p.name, avatar = p.avatar;
-  if (v.name !== void 0) {
-    name = cleanName(v.name).slice(0, 24);
-    if (name.length < 1) return fail("Escribe un nombre para el perfil.", 400);
-    if (rows.some((x) => Number(x.id) !== id && sameName(x.name, name)))
-      return fail("Ya tienes un perfil con ese nombre.", 409);
-  }
-  if (v.avatar !== void 0) {
-    if (!AVATARS.includes(v.avatar)) return fail("Avatar inv\xE1lido.", 400);
-    if (v.avatar === "photo" && !p.photo) return fail("Sube primero una foto para este perfil.", 400);
-    avatar = v.avatar;
-  }
-  await db.prepare("UPDATE profiles SET name=?,avatar=? WHERE id=? AND user_id=?").bind(name, avatar, id, me.id).run();
-  return json({ profile: publicProfile({ id, name, avatar, photo: p.photo }) });
-}
-async function setProfilePhoto(db, request, me, id) {
-  const rows = await listProfiles(db, me);
-  if (!rows.some((x) => Number(x.id) === id)) return fail("Perfil inexistente.", 404);
-  const v = await input(request);
-  const photo = typeof v.photo === "string" ? v.photo.trim() : "";
-  if (!photo || photo.length > MAX_PHOTO_CHARS || !PHOTO_RE.test(photo))
-    return fail("La foto debe ser una imagen JPG, PNG o WebP de hasta 120 KB.", 400);
-  await db.batch([
-    db.prepare(
-      "INSERT INTO profile_photos(profile_id,photo,updated_at) VALUES(?,?,?) ON CONFLICT(profile_id) DO UPDATE SET photo=excluded.photo,updated_at=excluded.updated_at"
-    ).bind(id, photo, now()),
-    db.prepare("UPDATE profiles SET avatar='photo' WHERE id=? AND user_id=?").bind(id, me.id)
-  ]);
-  return json({ profile: publicProfile({ ...rows.find((x) => Number(x.id) === id), avatar: "photo", photo }) });
-}
-async function deleteProfilePhoto(db, me, id) {
-  const rows = await listProfiles(db, me);
-  const p = rows.find((x) => Number(x.id) === id);
-  if (!p) return fail("Perfil inexistente.", 404);
-  const avatar = p.avatar === "photo" ? "a" + (1 + id % 12) : p.avatar;
-  await db.batch([
-    db.prepare("DELETE FROM profile_photos WHERE profile_id=?").bind(id),
-    db.prepare("UPDATE profiles SET avatar=? WHERE id=? AND user_id=?").bind(avatar, id, me.id)
-  ]);
-  return json({ profile: publicProfile({ ...p, avatar, photo: "" }) });
-}
-async function deleteProfile(db, me, id) {
-  const rows = await listProfiles(db, me);
-  if (rows.length < 2) return fail("La cuenta necesita al menos un perfil.", 400);
-  if (!rows.some((x) => Number(x.id) === id)) return fail("Perfil inexistente.", 404);
-  await db.batch([
-    db.prepare("DELETE FROM profile_progress WHERE profile_id=?").bind(id),
-    db.prepare("DELETE FROM profile_favorites WHERE profile_id=?").bind(id),
-    db.prepare("DELETE FROM profile_watched WHERE profile_id=?").bind(id),
-    db.prepare("DELETE FROM profile_photos WHERE profile_id=?").bind(id),
-    db.prepare("DELETE FROM profiles WHERE id=? AND user_id=?").bind(id, me.id)
-  ]);
-  return json({ ok: true });
-}
-async function purgeUserProfiles(db, userId) {
-  await ensureProfileTables(db);
-  const ids = "SELECT id FROM profiles WHERE user_id=?";
-  await db.batch([
-    db.prepare("DELETE FROM profile_progress WHERE profile_id IN (" + ids + ")").bind(userId),
-    db.prepare("DELETE FROM profile_favorites WHERE profile_id IN (" + ids + ")").bind(userId),
-    db.prepare("DELETE FROM profile_watched WHERE profile_id IN (" + ids + ")").bind(userId),
-    db.prepare("DELETE FROM profile_photos WHERE profile_id IN (" + ids + ")").bind(userId),
-    db.prepare("DELETE FROM profiles WHERE user_id=?").bind(userId)
-  ]);
-}
-async function profileData(db, request, me) {
-  const p = await resolveProfile(db, request, me);
-  const [fav, watched] = await Promise.all([
-    db.prepare("SELECT item_key FROM profile_favorites WHERE profile_id=? ORDER BY created_at DESC").bind(p.id).all(),
-    db.prepare(
-      "SELECT c.file_id AS fileId FROM profile_watched w JOIN catalog c ON c.id=w.media_id WHERE w.profile_id=?"
-    ).bind(p.id).all()
-  ]);
-  return json({
-    profile: publicProfile(p),
-    favorites: (fav.results || []).map((x) => x.item_key),
-    watched: (watched.results || []).map((x) => x.fileId)
-  });
-}
-async function setFavorites(db, request, me) {
-  const p = await resolveProfile(db, request, me);
-  const v = await input(request);
-  const keys = [...new Set(Array.isArray(v.keys) ? v.keys : [])].slice(0, 300);
-  if (!keys.length || !keys.every((k) => typeof k === "string" && (FILE_KEY.test(k) || SERIES_KEY.test(k))))
-    return fail("Lista de favoritos inv\xE1lida.", 400);
-  if (v.value === false) {
-    await db.batch(
-      keys.map(
-        (k) => db.prepare("DELETE FROM profile_favorites WHERE profile_id=? AND item_key=?").bind(p.id, k)
-      )
-    );
-    return json({ ok: true });
-  }
-  const { n } = await db.prepare("SELECT COUNT(*) AS n FROM profile_favorites WHERE profile_id=?").bind(p.id).first();
-  if (Number(n) + keys.length > MAX_FAVORITES) return fail("Tu lista est\xE1 llena.", 400);
-  const t = now();
-  await db.batch(
-    keys.map(
-      (k) => db.prepare("INSERT OR IGNORE INTO profile_favorites(profile_id,item_key,created_at) VALUES(?,?,?)").bind(p.id, k, t)
-    )
-  );
-  return json({ ok: true });
-}
-async function setWatched(db, request, me) {
-  const p = await resolveProfile(db, request, me);
-  const v = await input(request);
-  const ids = [...new Set(Array.isArray(v.fileIds) ? v.fileIds : [])].slice(0, 300);
-  if (!ids.length || !ids.every((k) => typeof k === "string" && FILE_KEY.test(k)))
-    return fail("Lista de t\xEDtulos inv\xE1lida.", 400);
-  const media = ids.map((k) => "gdrive-" + k);
-  if (v.value === false) {
-    await db.batch(
-      media.map(
-        (m) => db.prepare("DELETE FROM profile_watched WHERE profile_id=? AND media_id=?").bind(p.id, m)
-      )
-    );
-    return json({ ok: true });
-  }
-  const t = now();
-  await db.batch([
-    ...media.map(
-      (m) => db.prepare("INSERT OR IGNORE INTO profile_watched(profile_id,media_id,created_at) VALUES(?,?,?)").bind(p.id, m, t)
-    ),
-    // Un título marcado como visto deja de aparecer en «Continuar viendo».
-    ...media.map(
-      (m) => db.prepare("DELETE FROM profile_progress WHERE profile_id=? AND media_id=?").bind(p.id, m)
-    )
-  ]);
-  return json({ ok: true });
-}
-
-// src/lib/watch.js
-async function ensureWatchTables(db) {
-  await db.batch([
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS watch_progress (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, media_id TEXT NOT NULL, position REAL NOT NULL DEFAULT 0, duration REAL NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY(user_id,media_id))"
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS watch_events (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, media_id TEXT NOT NULL, event_type TEXT NOT NULL CHECK(event_type IN ('play','complete','error')), error_code TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)"
-    ),
-    db.prepare(
-      "CREATE INDEX IF NOT EXISTS idx_watch_progress_updated ON watch_progress(user_id,updated_at DESC)"
-    ),
-    db.prepare("CREATE INDEX IF NOT EXISTS idx_watch_events_created ON watch_events(created_at DESC)"),
-    db.prepare("CREATE INDEX IF NOT EXISTS idx_watch_events_user ON watch_events(user_id,created_at DESC)")
-  ]);
-}
-var validMediaId = (s) => typeof s === "string" && /^gdrive-[A-Za-z0-9_-]{10,150}$/.test(s);
-async function watchProgress(db, req, me) {
-  const profile = await resolveProfile(db, req, me);
-  if (req.method === "GET") {
-    const rows = await db.prepare(
-      "SELECT c.file_id AS fileId,p.position,p.duration,p.updated_at AS updated FROM profile_progress p JOIN catalog c ON c.id=p.media_id WHERE p.profile_id=? ORDER BY p.updated_at DESC LIMIT 100"
-    ).bind(profile.id).all();
-    return json({ progress: (rows.results || []).map((x) => ({ ...x, updated: Number(x.updated) * 1e3 })) });
-  }
-  const v = await input(req), mediaId = v.mediaId, position = Number(v.position), duration = Number(v.duration);
-  if (v.remove === true) {
-    if (!validMediaId(mediaId)) return fail("Progreso de reproducci\xF3n inv\xE1lido.", 400);
-    await db.prepare("DELETE FROM profile_progress WHERE profile_id=? AND media_id=?").bind(profile.id, mediaId).run();
-    return json({ ok: true, removed: true });
-  }
-  if (!validMediaId(mediaId) || !Number.isFinite(position) || position < 0 || position > 172800 || !Number.isFinite(duration) || duration < 0 || duration > 172800)
-    return fail("Progreso de reproducci\xF3n inv\xE1lido.", 400);
-  const exists = await db.prepare("SELECT id FROM catalog WHERE id=?").bind(mediaId).first();
-  if (!exists) return fail("Pel\xEDcula inexistente.", 404);
-  if (v.completed === true || duration > 0 && position / duration >= 0.96) {
-    await db.batch([
-      db.prepare("DELETE FROM profile_progress WHERE profile_id=? AND media_id=?").bind(profile.id, mediaId),
-      db.prepare("INSERT OR IGNORE INTO profile_watched(profile_id,media_id,created_at) VALUES(?,?,?)").bind(profile.id, mediaId, now())
-    ]);
-    return json({ ok: true, completed: true });
-  }
-  if (position < 1) return json({ ok: true });
-  await db.prepare(
-    "INSERT INTO profile_progress(profile_id,media_id,position,duration,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,media_id) DO UPDATE SET position=excluded.position,duration=excluded.duration,updated_at=excluded.updated_at"
-  ).bind(profile.id, mediaId, Math.round(position), Math.round(duration), now()).run();
-  await db.prepare("DELETE FROM profile_watched WHERE profile_id=? AND media_id=?").bind(profile.id, mediaId).run();
-  return json({ ok: true });
-}
-async function recordWatchEvent(db, req, me) {
-  const v = await input(req), mediaId = v.mediaId, type = v.type;
-  if (!validMediaId(mediaId) || !["play", "complete", "error"].includes(type))
-    return fail("Evento de reproducci\xF3n inv\xE1lido.", 400);
-  const exists = await db.prepare("SELECT id FROM catalog WHERE id=?").bind(mediaId).first();
-  if (!exists) return fail("Pel\xEDcula inexistente.", 404);
-  const allowedErrors = ["PLAYBACK_START", "MEDIA_DECODE", "MEDIA_FORMAT", "NETWORK", "PLAYER_ERROR"];
-  const errorCode = type === "error" ? allowedErrors.includes(v.errorCode) ? v.errorCode : "PLAYER_ERROR" : "";
-  const throttle = type === "play" ? 600 : type === "error" ? 60 : 0;
-  if (throttle) {
-    const prev = await db.prepare(
-      "SELECT created_at FROM watch_events WHERE user_id=? AND media_id=? AND event_type=? AND error_code=? ORDER BY created_at DESC LIMIT 1"
-    ).bind(me.id, mediaId, type, errorCode).first();
-    if (prev && now() - prev.created_at < throttle) return json({ ok: true, duplicate: true });
-  }
-  await db.prepare("INSERT INTO watch_events(user_id,media_id,event_type,error_code,created_at) VALUES(?,?,?,?,?)").bind(me.id, mediaId, type, errorCode, now()).run();
-  return json({ ok: true });
-}
-async function adminActivity(db, req) {
-  const days = Math.max(1, Math.min(90, Number(new URL(req.url).searchParams.get("days")) || 30)), since = now() - days * DAY;
-  await db.prepare("DELETE FROM watch_events WHERE created_at<?").bind(now() - 90 * DAY).run();
-  const [summary, recentErrors, topTitles, topUsers] = await Promise.all([
-    db.prepare(
-      "SELECT event_type,COUNT(*) AS total,COUNT(DISTINCT user_id) AS users FROM watch_events WHERE created_at>=? GROUP BY event_type"
-    ).bind(since).all(),
-    db.prepare(
-      "SELECT e.created_at AS createdAt,u.username,c.title,e.error_code AS errorCode FROM watch_events e JOIN users u ON u.id=e.user_id JOIN catalog c ON c.id=e.media_id WHERE e.event_type='error' AND e.created_at>=? ORDER BY e.created_at DESC LIMIT 30"
-    ).bind(since).all(),
-    db.prepare(
-      "SELECT c.title,COUNT(*) AS plays,COUNT(DISTINCT e.user_id) AS viewers FROM watch_events e JOIN catalog c ON c.id=e.media_id WHERE e.event_type='play' AND e.created_at>=? GROUP BY c.id ORDER BY plays DESC LIMIT 10"
-    ).bind(since).all(),
-    db.prepare(
-      "SELECT u.username,COUNT(*) AS plays FROM watch_events e JOIN users u ON u.id=e.user_id WHERE e.event_type='play' AND e.created_at>=? GROUP BY u.id ORDER BY plays DESC LIMIT 10"
-    ).bind(since).all()
-  ]);
-  return json({
-    days,
-    summary: summary.results || [],
-    recentErrors: recentErrors.results || [],
-    topTitles: topTitles.results || [],
-    topUsers: topUsers.results || []
-  });
-}
-
-// src/lib/users.js
-async function isImageUrl(url) {
-  try {
-    const res = await fetch(url, {
-      method: "GET",
-      redirect: "follow",
-      headers: { Range: "bytes=0-0", Accept: "image/*" },
-      signal: AbortSignal.timeout(6e3)
-    });
-    const type = String(res.headers.get("content-type") || "").toLowerCase();
-    res.body?.cancel?.().catch(() => {
-    });
-    return res.ok && /^image\/(jpeg|png|webp|gif|avif)/.test(type);
-  } catch {
-    return false;
-  }
-}
-async function users(db) {
-  await ensureUserAvatarColumn(db);
-  const r = await db.prepare("SELECT id,username,role,disabled,avatar_url AS avatarUrl,created_at FROM users ORDER BY id").all();
-  return json({ users: r.results || [] });
-}
-async function createUser(db, req) {
-  const v = await input(req);
-  if (!userValid(v.username) || !passValid(v.password))
-    return fail("Usuario inv\xE1lido o contrase\xF1a de menos de 8 caracteres.", 400);
-  const p = await createPassword(v.password);
-  try {
-    const r = await db.prepare("INSERT INTO users(username,password_hash,salt,role,created_at) VALUES(?,?,?,'viewer',?)").bind(v.username, p.hash, p.salt, now()).run();
-    return json({ id: r.meta.last_row_id, username: v.username }, 201);
-  } catch {
-    return fail("El usuario ya existe o no se pudo crear.", 409);
-  }
-}
-async function deleteUser(db, me, id) {
-  await ensureUserAvatarColumn(db);
-  const u = await db.prepare("SELECT id,username,role FROM users WHERE id=?").bind(id).first();
-  if (!u) return fail("Usuario inexistente.", 404);
-  if (u.role === "admin") return fail("No se puede eliminar al administrador.", 403);
-  if (Number(u.id) === Number(me.id)) return fail("No puedes eliminar tu propia cuenta.", 403);
-  await ensureSuggestionTable(db);
-  await ensureWatchTables(db);
-  await purgeUserProfiles(db, id);
-  await db.batch([
-    db.prepare("DELETE FROM sessions WHERE user_id=?").bind(id),
-    db.prepare("DELETE FROM watch_progress WHERE user_id=?").bind(id),
-    db.prepare("DELETE FROM watch_events WHERE user_id=?").bind(id),
-    db.prepare("DELETE FROM title_suggestions WHERE user_id=?").bind(id),
-    db.prepare("DELETE FROM users WHERE id=?").bind(id)
-  ]);
-  return json({ ok: true, deleted: u.username });
-}
-async function updateUser(db, req, me, id) {
-  await ensureUserAvatarColumn(db);
-  const v = await input(req);
-  const u = await db.prepare("SELECT * FROM users WHERE id=?").bind(id).first();
-  if (!u) return fail("Usuario inexistente.", 404);
-  if (u.role === "admin" && v.disabled === true) return fail("No se puede desactivar el administrador.", 403);
-  if (typeof v.disabled === "boolean") {
-    await db.prepare("UPDATE users SET disabled=? WHERE id=?").bind(v.disabled ? 1 : 0, id).run();
-    if (v.disabled) await db.prepare("DELETE FROM sessions WHERE user_id=?").bind(id).run();
-  }
-  if (v.avatarUrl !== void 0) {
-    if (typeof v.avatarUrl !== "string" || v.avatarUrl.length > 1e3)
-      return fail("La imagen debe ser una URL HTTPS v\xE1lida.", 400);
-    const avatarUrl = v.avatarUrl.trim();
-    if (avatarUrl) {
-      let parsed;
-      try {
-        parsed = new URL(avatarUrl);
-      } catch {
-        return fail("La imagen debe ser una URL HTTPS v\xE1lida.", 400);
-      }
-      if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password)
-        return fail("La imagen debe ser una URL HTTPS v\xE1lida.", 400);
-      if (!await isImageUrl(avatarUrl))
-        return fail(
-          "Ese enlace no es una imagen (los perfiles de Instagram o Facebook son p\xE1ginas web). Usa el bot\xF3n \u{1F4F7} al editar el perfil para subir la foto.",
-          400
-        );
-    }
-    await db.prepare("UPDATE users SET avatar_url=? WHERE id=?").bind(avatarUrl, id).run();
-  }
-  if (v.password !== void 0) {
-    if (!passValid(v.password)) return fail("La contrase\xF1a debe tener entre 8 y 128 caracteres.", 400);
-    const p = await createPassword(v.password);
-    await db.prepare("UPDATE users SET password_hash=?,salt=? WHERE id=?").bind(p.hash, p.salt, id).run();
-    await db.prepare("DELETE FROM sessions WHERE user_id=?").bind(id).run();
-  }
-  return json({ ok: true });
-}
-
 // src/titles.js
 var ROMAN = { ii: "2", iii: "3", iv: "4", v: "5", vi: "6", vii: "7", viii: "8", ix: "9", x: "10" };
 var ARTICLES = /* @__PURE__ */ new Set([
@@ -1711,8 +972,7 @@ async function metadataReviewList(db) {
 }
 async function metadataAccept(db, env, req) {
   const x = await input(req), itemKey = String(x.key || ""), tmdbId = Number(x.tmdbId);
-  if (!/^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/.test(itemKey))
-    return fail("Selecciona una pel\xEDcula o serie v\xE1lida.", 400);
+  if (!METADATA_KEY.test(itemKey)) return fail("Selecciona una pel\xEDcula o serie v\xE1lida.", 400);
   if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) return fail("Ficha de TMDB inv\xE1lida.", 400);
   await metadataTable(db);
   const isTv = itemKey.startsWith("tv:");
@@ -1743,7 +1003,7 @@ async function metadataAccept(db, env, req) {
 }
 async function metadataDismiss(db, req) {
   const x = await input(req), itemKey = String(x.key || "");
-  if (!/^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/.test(itemKey)) return fail("Elemento no v\xE1lido.", 400);
+  if (!METADATA_KEY.test(itemKey)) return fail("Elemento no v\xE1lido.", 400);
   await metadataTable(db);
   await db.prepare(
     "INSERT INTO metadata_match(item_key,status,tmdb_id,payload_json,checked_at) VALUES(?,'skipped',NULL,'{}',?) ON CONFLICT(item_key) DO UPDATE SET status='skipped',tmdb_id=NULL,payload_json='{}',checked_at=excluded.checked_at"
@@ -1752,8 +1012,7 @@ async function metadataDismiss(db, req) {
 }
 async function metadataSaveManual(db, req) {
   const x = await input(req), itemKey = String(x.key || "");
-  if (!/^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/.test(itemKey))
-    return fail("Selecciona una pel\xEDcula o serie v\xE1lida.", 400);
+  if (!METADATA_KEY.test(itemKey)) return fail("Selecciona una pel\xEDcula o serie v\xE1lida.", 400);
   await metadataTable(db);
   const isTv = itemKey.startsWith("tv:");
   const group = isTv ? String(x.seriesName || "") : null;
@@ -1962,7 +1221,7 @@ async function metadataRetry(db, req) {
     await db.prepare("DELETE FROM metadata_match WHERE status IN ('review','skipped')").run();
     return json({ ok: true });
   }
-  if (!/^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/.test(key)) return fail("Elemento no v\xE1lido.", 400);
+  if (!METADATA_KEY.test(key)) return fail("Elemento no v\xE1lido.", 400);
   await db.prepare("DELETE FROM metadata_match WHERE item_key=?").bind(key).run();
   return json({ ok: true });
 }
@@ -1994,6 +1253,7 @@ function validateMovie(x) {
   return obj;
 }
 var metadataKey = (m) => m.seriesName ? "tv:" + m.seriesName.toLocaleLowerCase("es").trim() : "movie:" + m.fileId;
+var METADATA_KEY = /^(movie:[A-Za-z0-9_-]{10,150}|tv:.{1,180})$/;
 var METADATA_MATCH_VERSION = 4;
 function staleMetadataReview(row) {
   if (row?.status !== "review") return false;
@@ -2015,18 +1275,33 @@ async function metadataRows(db) {
     return [];
   }
 }
+async function ensureHiddenTable(db) {
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS catalog_hidden (item_key TEXT PRIMARY KEY, created_at INTEGER NOT NULL)"
+  ).run();
+}
+async function hiddenKeys(db) {
+  try {
+    const r = await db.prepare("SELECT item_key FROM catalog_hidden").all();
+    return new Set((r.results || []).map((x) => x.item_key));
+  } catch {
+    return /* @__PURE__ */ new Set();
+  }
+}
 async function getCatalog(db) {
-  const [r, metadata, episodes] = await Promise.all([
+  const [r, metadata, episodes, hidden] = await Promise.all([
     db.prepare(
       "SELECT id,title,genre,year,description,poster,file_id AS fileId,series_name AS seriesName,path,height,size,updated_at AS addedAt FROM catalog ORDER BY updated_at DESC"
     ).all(),
     metadataRows(db),
-    episodeMetadataRows(db)
+    episodeMetadataRows(db),
+    hiddenKeys(db)
   ]);
   const episodeMap = new Map(episodes.map((x) => [x.fileId, x]));
   const statuses = new Map(metadata.map((x) => [x.item_key, x]));
+  const visible = (r.results || []).filter((m) => !hidden.has(metadataKey(m)));
   return json({
-    movies: (r.results || []).map((m) => {
+    movies: visible.map((m) => {
       const meta = statuses.get(metadataKey(m));
       let extra = {};
       if (meta) {
@@ -2120,8 +1395,1406 @@ async function saveCatalog(db, req) {
   return json({ ok: true, count: merged.length });
 }
 
+// src/lib/stream.js
+async function hmac(env, s) {
+  const k = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(env.STREAM_SIGNING_KEY),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"]
+  );
+  return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(s))));
+}
+async function signStream(db, env, id, url, me) {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REFRESH_TOKEN || !env.STREAM_SIGNING_KEY)
+    return fail("El administrador a\xFAn no ha configurado la reproducci\xF3n privada.", 503);
+  const m = await db.prepare("SELECT file_id AS fileId,series_name AS seriesName FROM catalog WHERE id=?").bind(id).first();
+  if (!m || me?.role !== "admin" && (await hiddenKeys(db)).has(metadataKey(m)))
+    return fail("Pel\xEDcula no encontrada", 404);
+  const expires = now() + 4 * 3600;
+  const signature = await hmac(env, `${id}:${expires}`);
+  return json({
+    url: `${url.origin}/api/media/${encodeURIComponent(id)}?expires=${expires}&signature=${signature}`,
+    expiresAt: expires
+  });
+}
+var cachedDriveToken = { accessToken: "", expiresAt: 0, key: "" };
+var pendingDriveToken = null;
+function resetDriveToken() {
+  cachedDriveToken = { accessToken: "", expiresAt: 0, key: "" };
+}
+async function getDriveAccessToken(env) {
+  const cacheKey = env.GOOGLE_CLIENT_ID + ":" + env.GOOGLE_REFRESH_TOKEN.slice(-12);
+  if (cachedDriveToken.accessToken && cachedDriveToken.key === cacheKey && cachedDriveToken.expiresAt > now() + 60) {
+    return cachedDriveToken.accessToken;
+  }
+  if (pendingDriveToken) return pendingDriveToken;
+  pendingDriveToken = (async () => {
+    const body = new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_CLIENT_SECRET,
+      refresh_token: env.GOOGLE_REFRESH_TOKEN,
+      grant_type: "refresh_token"
+    });
+    const r = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body
+    });
+    if (!r.ok) throw new HttpError(502, "No se pudo renovar el acceso privado a Google Drive.");
+    const t = await r.json();
+    if (!t.access_token) throw new HttpError(502, "Google no autoriz\xF3 el acceso.");
+    const ttl = Math.max(120, Math.min(3600, Number(t.expires_in) || 3500));
+    cachedDriveToken = { accessToken: t.access_token, expiresAt: now() + ttl, key: cacheKey };
+    return t.access_token;
+  })().finally(() => {
+    pendingDriveToken = null;
+  });
+  return pendingDriveToken;
+}
+async function driveError(upstream) {
+  let reason = "";
+  try {
+    const body = await upstream.json();
+    reason = body?.error?.errors?.[0]?.reason || body?.error?.status || "";
+  } catch {
+  }
+  const quota = /quota|ratelimit|dailylimit/i.test(reason);
+  if (upstream.status === 404)
+    return fail("El archivo ya no est\xE1 disponible en Google Drive.", 404, { code: "DRIVE_NOT_FOUND" });
+  if (quota || upstream.status === 429)
+    return fail(
+      "Google Drive alcanz\xF3 su l\xEDmite de descargas para este archivo. Int\xE9ntalo de nuevo en unas horas.",
+      429,
+      { code: "DRIVE_QUOTA" }
+    );
+  if (upstream.status === 403)
+    return fail("Google Drive no permite leer este archivo. Avisa al administrador.", 403, {
+      code: "DRIVE_FORBIDDEN"
+    });
+  return fail(`Google Drive no pudo enviar este archivo (${upstream.status}).`, 502, { code: "DRIVE_ERROR" });
+}
+async function playMedia(req, env, db, id, url) {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REFRESH_TOKEN || !env.STREAM_SIGNING_KEY)
+    return fail("Servidor de reproducci\xF3n no configurado.", 503);
+  const exp = Number(url.searchParams.get("expires"));
+  const sig = url.searchParams.get("signature") || "";
+  if (!Number.isInteger(exp) || exp < now() || exp > now() + 4 * 3600 + 60 || sig.length < 40)
+    return fail("Enlace de reproducci\xF3n no v\xE1lido o caducado.", 403);
+  const expected = await hmac(env, `${id}:${exp}`);
+  if (!timingSafeEqualStr(expected, sig)) return fail("Firma inv\xE1lida.", 403);
+  const m = await db.prepare("SELECT file_id FROM catalog WHERE id=?").bind(id).first();
+  if (!m) return fail("Pel\xEDcula inexistente.", 404);
+  let accessToken;
+  try {
+    accessToken = await getDriveAccessToken(env);
+  } catch (e) {
+    console.error("[ALERT] No se pudo obtener el acceso a Google Drive:", e?.message);
+    return fail(
+      "La reproducci\xF3n no est\xE1 disponible por un problema de acceso con Google Drive. Avisa al administrador.",
+      503,
+      {
+        code: "DRIVE_AUTH"
+      }
+    );
+  }
+  const mediaUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(m.file_id)}?alt=media`;
+  const range = req.headers.get("Range");
+  const fetchUpstream = (tok) => {
+    const gh = new Headers({ Authorization: "Bearer " + tok });
+    if (range) gh.set("Range", range);
+    return fetch(mediaUrl, { headers: gh, method: req.method });
+  };
+  let upstream = await fetchUpstream(accessToken);
+  if (upstream.status === 401) {
+    resetDriveToken();
+    accessToken = await getDriveAccessToken(env);
+    upstream = await fetchUpstream(accessToken);
+  }
+  if (!upstream.ok && upstream.status !== 206) return driveError(upstream);
+  const outgoing = new Headers({
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    Vary: "Origin",
+    "Access-Control-Allow-Origin": env.PAGES_ORIGIN,
+    "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, Content-Type, ETag"
+  });
+  for (const h of ["content-length", "content-range", "content-type", "accept-ranges", "etag"]) {
+    const v = upstream.headers.get(h);
+    if (v) outgoing.set(h, v);
+  }
+  outgoing.set("Content-Disposition", "inline");
+  return new Response(req.method === "HEAD" ? null : upstream.body, {
+    status: upstream.status,
+    headers: outgoing
+  });
+}
+
+// src/lib/ops.js
+var BACKUP_PREFIX = "backups/";
+var BACKUP_KEEP = 30;
+var BACKUP_TABLES = [
+  "users",
+  "catalog",
+  "catalog_hidden",
+  "drive_files",
+  "metadata_match",
+  "episode_metadata",
+  "title_suggestions",
+  "watch_progress",
+  "profiles",
+  "profile_progress",
+  "profile_favorites",
+  "profile_watched",
+  "profile_photos"
+];
+async function ensureAppState(db) {
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)"
+  ).run();
+}
+async function getState(db, key) {
+  await ensureAppState(db);
+  const row = await db.prepare("SELECT value,updated_at FROM app_state WHERE key=?").bind(key).first();
+  if (!row) return null;
+  try {
+    return { ...JSON.parse(row.value), updatedAt: row.updated_at };
+  } catch {
+    return null;
+  }
+}
+async function setState(db, key, value) {
+  await ensureAppState(db);
+  await db.prepare(
+    "INSERT INTO app_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+  ).bind(key, JSON.stringify(value), now()).run();
+}
+function driveConfigured(env) {
+  return !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
+}
+async function checkDriveHealth(env) {
+  if (!driveConfigured(env))
+    return { configured: false, ok: false, error: "Google Drive no est\xE1 configurado." };
+  try {
+    const token = await getDriveAccessToken(env);
+    const r = await fetch(
+      "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress),storageQuota(limit,usage)",
+      {
+        headers: { Authorization: "Bearer " + token }
+      }
+    );
+    if (!r.ok) return { configured: true, ok: false, error: `Google Drive respondi\xF3 ${r.status}.` };
+    const about = await r.json().catch(() => ({}));
+    const q = about.storageQuota || {};
+    return { configured: true, ok: true, usage: Number(q.usage) || 0, limit: Number(q.limit) || 0 };
+  } catch (e) {
+    return {
+      configured: true,
+      ok: false,
+      error: e instanceof HttpError ? e.message : "No se pudo contactar con Google."
+    };
+  }
+}
+async function sendAlert(env, text) {
+  console.error("[ALERT] " + text);
+  if (!env.ALERT_WEBHOOK_URL || !/^https:\/\//.test(env.ALERT_WEBHOOK_URL)) return false;
+  try {
+    const r = await fetch(env.ALERT_WEBHOOK_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: text, text })
+    });
+    return r.ok;
+  } catch (e) {
+    console.error("No se pudo enviar la alerta:", e);
+    return false;
+  }
+}
+async function runHealthCheck(db, env) {
+  const previous = await getState(db, "drive_health");
+  const result = { ...await checkDriveHealth(env), checkedAt: now() };
+  await setState(db, "drive_health", result);
+  if (result.configured && !result.ok && (!previous || previous.ok !== false)) {
+    await sendAlert(
+      env,
+      `ANTOO: Google Drive dej\xF3 de funcionar. ${result.error} Revisa GOOGLE_REFRESH_TOKEN.`
+    );
+  } else if (result.ok && previous && previous.ok === false) {
+    await sendAlert(env, "ANTOO: Google Drive volvi\xF3 a funcionar.");
+  }
+  return result;
+}
+async function healthReport(db, env, refresh = false) {
+  const drive = refresh ? await runHealthCheck(db, env) : await getState(db, "drive_health");
+  const backup = await getState(db, "last_backup");
+  return json({
+    drive: drive || { configured: driveConfigured(env), ok: null, error: "A\xFAn sin comprobar." },
+    backup: {
+      configured: !!env.BACKUPS,
+      last: backup,
+      okAt: lastGoodBackup(backup)
+    },
+    alerts: !!env.ALERT_WEBHOOK_URL
+  });
+}
+var backupKey = (time) => `${BACKUP_PREFIX}${time.toISOString().slice(0, 10)}.json`;
+var lastGoodBackup = (state) => state?.okAt || (state?.ok ? state.updatedAt : 0);
+async function backupDue(db, env, time = /* @__PURE__ */ new Date()) {
+  if (!env.BACKUPS || time.getUTCHours() < 7) return false;
+  const last = await getState(db, "last_backup");
+  return !(last?.ok && last.key === backupKey(time));
+}
+async function backupDatabase(db, env) {
+  if (!env.BACKUPS)
+    throw new HttpError(503, "Copias de seguridad sin configurar: falta el bucket R2 BACKUPS.");
+  const data = { version: 1, createdAt: now(), tables: {} };
+  let rows = 0;
+  for (const table of BACKUP_TABLES) {
+    try {
+      const r = await db.prepare(`SELECT * FROM ${table}`).all();
+      data.tables[table] = r.results || [];
+      rows += data.tables[table].length;
+    } catch {
+    }
+  }
+  const key = backupKey(/* @__PURE__ */ new Date());
+  await env.BACKUPS.put(key, JSON.stringify(data), { httpMetadata: { contentType: "application/json" } });
+  const listed = await env.BACKUPS.list({ prefix: BACKUP_PREFIX });
+  const old = (listed.objects || []).map((o) => o.key).sort().slice(0, -BACKUP_KEEP);
+  if (old.length) await env.BACKUPS.delete(old);
+  const info = { key, rows, tables: Object.keys(data.tables).length, ok: true, okAt: now() };
+  await setState(db, "last_backup", info);
+  return info;
+}
+async function runBackup(db, env) {
+  const previous = await getState(db, "last_backup");
+  try {
+    return await backupDatabase(db, env);
+  } catch (e) {
+    const message = e instanceof HttpError ? e.message : "Error inesperado al crear la copia.";
+    await setState(db, "last_backup", {
+      ok: false,
+      error: message,
+      key: previous?.key || "",
+      okAt: lastGoodBackup(previous)
+    });
+    if (previous?.ok !== false) await sendAlert(env, "ANTOO: fall\xF3 la copia de seguridad diaria. " + message);
+    throw e;
+  }
+}
+async function backupEndpoint(db, env) {
+  try {
+    return json(await runBackup(db, env));
+  } catch (e) {
+    if (e instanceof HttpError) return fail(e.message, e.status);
+    throw e;
+  }
+}
+
+// src/lib/suggestions.js
+async function ensureSuggestionTable(db) {
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS title_suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL, media_type TEXT NOT NULL CHECK(media_type IN ('movie','tv')), year TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','added','declined')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
+  ).run();
+  await db.prepare(
+    "CREATE INDEX IF NOT EXISTS idx_title_suggestions_status_created ON title_suggestions(status,created_at DESC)"
+  ).run();
+  await db.prepare(
+    "CREATE INDEX IF NOT EXISTS idx_title_suggestions_user_created ON title_suggestions(user_id,created_at DESC)"
+  ).run();
+}
+async function submitSuggestion(db, req, me) {
+  const v = await input(req), title = String(v.title || "").trim(), type = String(v.type || ""), year = String(v.year || "").trim(), note = String(v.note || "").trim();
+  if (title.length < 2 || title.length > 120)
+    return fail("El t\xEDtulo debe tener entre 2 y 120 caracteres.", 400);
+  if (!["movie", "tv"].includes(type)) return fail("Selecciona pel\xEDcula o serie.", 400);
+  if (year && !/^\d{4}$/.test(year)) return fail("El a\xF1o debe tener cuatro d\xEDgitos.", 400);
+  if (note.length > 500) return fail("La nota puede tener m\xE1ximo 500 caracteres.", 400);
+  const recent = await db.prepare("SELECT COUNT(*) AS total FROM title_suggestions WHERE user_id=? AND created_at>?").bind(me.id, now() - DAY).first();
+  if (Number(recent?.total || 0) >= 10) return fail("Puedes enviar hasta 10 sugerencias cada 24 horas.", 429);
+  const result = await db.prepare(
+    "INSERT INTO title_suggestions(user_id,title,media_type,year,note,status,created_at,updated_at) VALUES(?,?,?,?,?,'pending',?,?)"
+  ).bind(me.id, title, type, year, note, now(), now()).run();
+  return json({ ok: true, id: result.meta?.last_row_id || null }, 201);
+}
+async function ownSuggestions(db, me) {
+  const rows = await db.prepare(
+    "SELECT id,title,media_type AS type,year,note,status,created_at AS createdAt FROM title_suggestions WHERE user_id=? ORDER BY created_at DESC LIMIT 50"
+  ).bind(me.id).all();
+  return json({ suggestions: rows.results || [] });
+}
+async function listSuggestions(db) {
+  const rows = await db.prepare(
+    "SELECT s.id,s.title,s.media_type AS type,s.year,s.note,s.status,s.created_at AS createdAt,u.username FROM title_suggestions s JOIN users u ON u.id=s.user_id ORDER BY CASE s.status WHEN 'pending' THEN 0 WHEN 'added' THEN 1 ELSE 2 END,s.created_at DESC LIMIT 500"
+  ).all();
+  return json({ suggestions: rows.results || [] });
+}
+async function updateSuggestion(db, req, id) {
+  const v = await input(req), status = String(v.status || "");
+  if (!Number.isInteger(id) || id < 1 || !["pending", "added", "declined"].includes(status))
+    return fail("Estado de sugerencia inv\xE1lido.", 400);
+  const result = await db.prepare("UPDATE title_suggestions SET status=?,updated_at=? WHERE id=?").bind(status, now(), id).run();
+  if (!result.meta?.changes) return fail("La sugerencia no existe.", 404);
+  return json({ ok: true });
+}
+
+// src/lib/profiles.js
+var MAX_PROFILES = 5;
+var MAX_FAVORITES = 1e3;
+var AVATARS = [
+  "a1",
+  "a2",
+  "a3",
+  "a4",
+  "a5",
+  "a6",
+  "a7",
+  "a8",
+  "a9",
+  "a10",
+  "a11",
+  "a12",
+  "user",
+  "photo"
+];
+var MAX_PHOTO_CHARS = 16e4;
+var PHOTO_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+var FILE_KEY = /^[A-Za-z0-9_-]{10,150}$/;
+var SERIES_KEY = /^tv:.{1,180}$/s;
+async function ensureProfileTables(db) {
+  await db.batch([
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, avatar TEXT NOT NULL DEFAULT 'a1', created_at INTEGER NOT NULL)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_profiles_user ON profiles(user_id,id)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS profile_progress (profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, media_id TEXT NOT NULL, position REAL NOT NULL DEFAULT 0, duration REAL NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY(profile_id,media_id))"
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS idx_profile_progress_updated ON profile_progress(profile_id,updated_at DESC)"
+    ),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS profile_favorites (profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, item_key TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(profile_id,item_key))"
+    ),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS profile_photos (profile_id INTEGER PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE, photo TEXT NOT NULL, updated_at INTEGER NOT NULL)"
+    ),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS profile_watched (profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, media_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(profile_id,media_id))"
+    )
+  ]);
+}
+var cleanName = (v) => typeof v === "string" ? v.normalize("NFC").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim() : "";
+var publicProfile = (p) => {
+  const out = { id: Number(p.id), name: p.name, avatar: p.avatar };
+  if (p.photo) out.photo = p.photo;
+  return out;
+};
+var sameName = (a, b) => a.toLocaleLowerCase("es") === b.toLocaleLowerCase("es");
+async function listProfiles(db, me) {
+  await ensureProfileTables(db);
+  const select = () => db.prepare(
+    "SELECT p.id,p.name,p.avatar,f.photo AS photo FROM profiles p LEFT JOIN profile_photos f ON f.profile_id=p.id WHERE p.user_id=? ORDER BY p.id"
+  ).bind(me.id).all().then((r) => r.results || []);
+  let rows = await select();
+  if (!rows.length) {
+    const r = await db.prepare("INSERT INTO profiles(user_id,name,avatar,created_at) VALUES(?,?,'user',?)").bind(me.id, cleanName(me.username).slice(0, 24) || "Perfil", now()).run();
+    try {
+      await db.prepare(
+        "INSERT OR IGNORE INTO profile_progress(profile_id,media_id,position,duration,updated_at) SELECT ?,media_id,position,duration,updated_at FROM watch_progress WHERE user_id=?"
+      ).bind(r.meta.last_row_id, me.id).run();
+    } catch {
+    }
+    rows = await select();
+  }
+  return rows;
+}
+async function resolveProfile(db, request, me) {
+  const rows = await listProfiles(db, me);
+  const wanted = Number(request.headers.get("X-Profile"));
+  return rows.find((p) => Number(p.id) === wanted) || rows[0];
+}
+async function profilesIndex(db, me) {
+  const rows = await listProfiles(db, me);
+  return json({ profiles: rows.map(publicProfile), max: MAX_PROFILES, avatars: AVATARS });
+}
+async function createProfile(db, request, me) {
+  const rows = await listProfiles(db, me);
+  if (rows.length >= MAX_PROFILES)
+    return fail("Cada cuenta admite hasta " + MAX_PROFILES + " perfiles.", 400);
+  const v = await input(request);
+  const name = cleanName(v.name).slice(0, 24);
+  if (name.length < 1) return fail("Escribe un nombre para el perfil.", 400);
+  if (rows.some((p) => sameName(p.name, name))) return fail("Ya tienes un perfil con ese nombre.", 409);
+  const avatar = AVATARS.includes(v.avatar) && v.avatar !== "user" && v.avatar !== "photo" ? v.avatar : "a" + (1 + rows.length % 12);
+  const r = await db.prepare("INSERT INTO profiles(user_id,name,avatar,created_at) VALUES(?,?,?,?)").bind(me.id, name, avatar, now()).run();
+  return json({ profile: { id: r.meta.last_row_id, name, avatar } }, 201);
+}
+async function updateProfile(db, request, me, id) {
+  const rows = await listProfiles(db, me);
+  const p = rows.find((x) => Number(x.id) === id);
+  if (!p) return fail("Perfil inexistente.", 404);
+  const v = await input(request);
+  let name = p.name, avatar = p.avatar;
+  if (v.name !== void 0) {
+    name = cleanName(v.name).slice(0, 24);
+    if (name.length < 1) return fail("Escribe un nombre para el perfil.", 400);
+    if (rows.some((x) => Number(x.id) !== id && sameName(x.name, name)))
+      return fail("Ya tienes un perfil con ese nombre.", 409);
+  }
+  if (v.avatar !== void 0) {
+    if (!AVATARS.includes(v.avatar)) return fail("Avatar inv\xE1lido.", 400);
+    if (v.avatar === "photo" && !p.photo) return fail("Sube primero una foto para este perfil.", 400);
+    avatar = v.avatar;
+  }
+  await db.prepare("UPDATE profiles SET name=?,avatar=? WHERE id=? AND user_id=?").bind(name, avatar, id, me.id).run();
+  return json({ profile: publicProfile({ id, name, avatar, photo: p.photo }) });
+}
+async function setProfilePhoto(db, request, me, id) {
+  const rows = await listProfiles(db, me);
+  if (!rows.some((x) => Number(x.id) === id)) return fail("Perfil inexistente.", 404);
+  const v = await input(request);
+  const photo = typeof v.photo === "string" ? v.photo.trim() : "";
+  if (!photo || photo.length > MAX_PHOTO_CHARS || !PHOTO_RE.test(photo))
+    return fail("La foto debe ser una imagen JPG, PNG o WebP de hasta 120 KB.", 400);
+  await db.batch([
+    db.prepare(
+      "INSERT INTO profile_photos(profile_id,photo,updated_at) VALUES(?,?,?) ON CONFLICT(profile_id) DO UPDATE SET photo=excluded.photo,updated_at=excluded.updated_at"
+    ).bind(id, photo, now()),
+    db.prepare("UPDATE profiles SET avatar='photo' WHERE id=? AND user_id=?").bind(id, me.id)
+  ]);
+  return json({ profile: publicProfile({ ...rows.find((x) => Number(x.id) === id), avatar: "photo", photo }) });
+}
+async function deleteProfilePhoto(db, me, id) {
+  const rows = await listProfiles(db, me);
+  const p = rows.find((x) => Number(x.id) === id);
+  if (!p) return fail("Perfil inexistente.", 404);
+  const avatar = p.avatar === "photo" ? "a" + (1 + id % 12) : p.avatar;
+  await db.batch([
+    db.prepare("DELETE FROM profile_photos WHERE profile_id=?").bind(id),
+    db.prepare("UPDATE profiles SET avatar=? WHERE id=? AND user_id=?").bind(avatar, id, me.id)
+  ]);
+  return json({ profile: publicProfile({ ...p, avatar, photo: "" }) });
+}
+async function deleteProfile(db, me, id) {
+  const rows = await listProfiles(db, me);
+  if (rows.length < 2) return fail("La cuenta necesita al menos un perfil.", 400);
+  if (!rows.some((x) => Number(x.id) === id)) return fail("Perfil inexistente.", 404);
+  await db.batch([
+    db.prepare("DELETE FROM profile_progress WHERE profile_id=?").bind(id),
+    db.prepare("DELETE FROM profile_favorites WHERE profile_id=?").bind(id),
+    db.prepare("DELETE FROM profile_watched WHERE profile_id=?").bind(id),
+    db.prepare("DELETE FROM profile_photos WHERE profile_id=?").bind(id),
+    db.prepare("DELETE FROM profiles WHERE id=? AND user_id=?").bind(id, me.id)
+  ]);
+  return json({ ok: true });
+}
+async function purgeUserProfiles(db, userId) {
+  await ensureProfileTables(db);
+  const ids = "SELECT id FROM profiles WHERE user_id=?";
+  await db.batch([
+    db.prepare("DELETE FROM profile_progress WHERE profile_id IN (" + ids + ")").bind(userId),
+    db.prepare("DELETE FROM profile_favorites WHERE profile_id IN (" + ids + ")").bind(userId),
+    db.prepare("DELETE FROM profile_watched WHERE profile_id IN (" + ids + ")").bind(userId),
+    db.prepare("DELETE FROM profile_photos WHERE profile_id IN (" + ids + ")").bind(userId),
+    db.prepare("DELETE FROM profiles WHERE user_id=?").bind(userId)
+  ]);
+}
+async function profileData(db, request, me) {
+  const p = await resolveProfile(db, request, me);
+  const [fav, watched] = await Promise.all([
+    db.prepare("SELECT item_key FROM profile_favorites WHERE profile_id=? ORDER BY created_at DESC").bind(p.id).all(),
+    db.prepare(
+      "SELECT c.file_id AS fileId FROM profile_watched w JOIN catalog c ON c.id=w.media_id WHERE w.profile_id=?"
+    ).bind(p.id).all()
+  ]);
+  return json({
+    profile: publicProfile(p),
+    favorites: (fav.results || []).map((x) => x.item_key),
+    watched: (watched.results || []).map((x) => x.fileId)
+  });
+}
+async function setFavorites(db, request, me) {
+  const p = await resolveProfile(db, request, me);
+  const v = await input(request);
+  const keys = [...new Set(Array.isArray(v.keys) ? v.keys : [])].slice(0, 300);
+  if (!keys.length || !keys.every((k) => typeof k === "string" && (FILE_KEY.test(k) || SERIES_KEY.test(k))))
+    return fail("Lista de favoritos inv\xE1lida.", 400);
+  if (v.value === false) {
+    await db.batch(
+      keys.map(
+        (k) => db.prepare("DELETE FROM profile_favorites WHERE profile_id=? AND item_key=?").bind(p.id, k)
+      )
+    );
+    return json({ ok: true });
+  }
+  const { n } = await db.prepare("SELECT COUNT(*) AS n FROM profile_favorites WHERE profile_id=?").bind(p.id).first();
+  if (Number(n) + keys.length > MAX_FAVORITES) return fail("Tu lista est\xE1 llena.", 400);
+  const t = now();
+  await db.batch(
+    keys.map(
+      (k) => db.prepare("INSERT OR IGNORE INTO profile_favorites(profile_id,item_key,created_at) VALUES(?,?,?)").bind(p.id, k, t)
+    )
+  );
+  return json({ ok: true });
+}
+async function setWatched(db, request, me) {
+  const p = await resolveProfile(db, request, me);
+  const v = await input(request);
+  const ids = [...new Set(Array.isArray(v.fileIds) ? v.fileIds : [])].slice(0, 300);
+  if (!ids.length || !ids.every((k) => typeof k === "string" && FILE_KEY.test(k)))
+    return fail("Lista de t\xEDtulos inv\xE1lida.", 400);
+  const media = ids.map((k) => "gdrive-" + k);
+  if (v.value === false) {
+    await db.batch(
+      media.map(
+        (m) => db.prepare("DELETE FROM profile_watched WHERE profile_id=? AND media_id=?").bind(p.id, m)
+      )
+    );
+    return json({ ok: true });
+  }
+  const t = now();
+  await db.batch([
+    ...media.map(
+      (m) => db.prepare("INSERT OR IGNORE INTO profile_watched(profile_id,media_id,created_at) VALUES(?,?,?)").bind(p.id, m, t)
+    ),
+    // Un título marcado como visto deja de aparecer en «Continuar viendo».
+    ...media.map(
+      (m) => db.prepare("DELETE FROM profile_progress WHERE profile_id=? AND media_id=?").bind(p.id, m)
+    )
+  ]);
+  return json({ ok: true });
+}
+
+// src/lib/watch.js
+async function ensureWatchTables(db) {
+  await db.batch([
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS watch_progress (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, media_id TEXT NOT NULL, position REAL NOT NULL DEFAULT 0, duration REAL NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY(user_id,media_id))"
+    ),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS watch_events (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, media_id TEXT NOT NULL, event_type TEXT NOT NULL CHECK(event_type IN ('play','complete','error')), error_code TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)"
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS idx_watch_progress_updated ON watch_progress(user_id,updated_at DESC)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_watch_events_created ON watch_events(created_at DESC)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_watch_events_user ON watch_events(user_id,created_at DESC)")
+  ]);
+}
+var validMediaId = (s) => typeof s === "string" && /^gdrive-[A-Za-z0-9_-]{10,150}$/.test(s);
+async function watchProgress(db, req, me) {
+  const profile = await resolveProfile(db, req, me);
+  if (req.method === "GET") {
+    const rows = await db.prepare(
+      "SELECT c.file_id AS fileId,p.position,p.duration,p.updated_at AS updated FROM profile_progress p JOIN catalog c ON c.id=p.media_id WHERE p.profile_id=? ORDER BY p.updated_at DESC LIMIT 100"
+    ).bind(profile.id).all();
+    return json({ progress: (rows.results || []).map((x) => ({ ...x, updated: Number(x.updated) * 1e3 })) });
+  }
+  const v = await input(req), mediaId = v.mediaId, position = Number(v.position), duration = Number(v.duration);
+  if (v.remove === true) {
+    if (!validMediaId(mediaId)) return fail("Progreso de reproducci\xF3n inv\xE1lido.", 400);
+    await db.prepare("DELETE FROM profile_progress WHERE profile_id=? AND media_id=?").bind(profile.id, mediaId).run();
+    return json({ ok: true, removed: true });
+  }
+  if (!validMediaId(mediaId) || !Number.isFinite(position) || position < 0 || position > 172800 || !Number.isFinite(duration) || duration < 0 || duration > 172800)
+    return fail("Progreso de reproducci\xF3n inv\xE1lido.", 400);
+  const exists = await db.prepare("SELECT id FROM catalog WHERE id=?").bind(mediaId).first();
+  if (!exists) return fail("Pel\xEDcula inexistente.", 404);
+  if (v.completed === true || duration > 0 && position / duration >= 0.96) {
+    await db.batch([
+      db.prepare("DELETE FROM profile_progress WHERE profile_id=? AND media_id=?").bind(profile.id, mediaId),
+      db.prepare("INSERT OR IGNORE INTO profile_watched(profile_id,media_id,created_at) VALUES(?,?,?)").bind(profile.id, mediaId, now())
+    ]);
+    return json({ ok: true, completed: true });
+  }
+  if (position < 1) return json({ ok: true });
+  await db.prepare(
+    "INSERT INTO profile_progress(profile_id,media_id,position,duration,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,media_id) DO UPDATE SET position=excluded.position,duration=excluded.duration,updated_at=excluded.updated_at"
+  ).bind(profile.id, mediaId, Math.round(position), Math.round(duration), now()).run();
+  await db.prepare("DELETE FROM profile_watched WHERE profile_id=? AND media_id=?").bind(profile.id, mediaId).run();
+  return json({ ok: true });
+}
+async function recordWatchEvent(db, req, me) {
+  const v = await input(req), mediaId = v.mediaId, type = v.type;
+  if (!validMediaId(mediaId) || !["play", "complete", "error"].includes(type))
+    return fail("Evento de reproducci\xF3n inv\xE1lido.", 400);
+  const exists = await db.prepare("SELECT id FROM catalog WHERE id=?").bind(mediaId).first();
+  if (!exists) return fail("Pel\xEDcula inexistente.", 404);
+  const allowedErrors = ["PLAYBACK_START", "MEDIA_DECODE", "MEDIA_FORMAT", "NETWORK", "PLAYER_ERROR"];
+  const errorCode = type === "error" ? allowedErrors.includes(v.errorCode) ? v.errorCode : "PLAYER_ERROR" : "";
+  const throttle = type === "play" ? 600 : type === "error" ? 60 : 0;
+  if (throttle) {
+    const prev = await db.prepare(
+      "SELECT created_at FROM watch_events WHERE user_id=? AND media_id=? AND event_type=? AND error_code=? ORDER BY created_at DESC LIMIT 1"
+    ).bind(me.id, mediaId, type, errorCode).first();
+    if (prev && now() - prev.created_at < throttle) return json({ ok: true, duplicate: true });
+  }
+  await db.prepare("INSERT INTO watch_events(user_id,media_id,event_type,error_code,created_at) VALUES(?,?,?,?,?)").bind(me.id, mediaId, type, errorCode, now()).run();
+  return json({ ok: true });
+}
+async function titleReader(db) {
+  const series = /* @__PURE__ */ new Map();
+  for (const row of await metadataRows(db)) {
+    if (!row.item_key.startsWith("tv:") || !["auto", "manual"].includes(row.status)) continue;
+    try {
+      const title = JSON.parse(row.payload_json || "{}").title;
+      if (title) series.set(row.item_key, title);
+    } catch {
+    }
+  }
+  return ({ title, seriesName, path }, { episode = false } = {}) => {
+    if (!seriesName) return title;
+    const name = series.get(metadataKey({ seriesName })) || seriesName, number = episode && episodeNumbers({ title, path });
+    return number ? `${name} \xB7 T${number.season} E${number.episode}` : name;
+  };
+}
+async function adminActivity(db, req) {
+  const days = Math.max(1, Math.min(90, Number(new URL(req.url).searchParams.get("days")) || 30)), since = now() - days * DAY;
+  await db.prepare("DELETE FROM watch_events WHERE created_at<?").bind(now() - 90 * DAY).run();
+  const [summary, recentErrors, topTitles, topUsers, nameOf] = await Promise.all([
+    db.prepare(
+      "SELECT event_type,COUNT(*) AS total,COUNT(DISTINCT user_id) AS users FROM watch_events WHERE created_at>=? GROUP BY event_type"
+    ).bind(since).all(),
+    db.prepare(
+      "SELECT e.created_at AS createdAt,u.username,c.title,c.series_name AS seriesName,c.path,e.error_code AS errorCode FROM watch_events e JOIN users u ON u.id=e.user_id JOIN catalog c ON c.id=e.media_id WHERE e.event_type='error' AND e.created_at>=? ORDER BY e.created_at DESC LIMIT 30"
+    ).bind(since).all(),
+    db.prepare(
+      "SELECT c.title,c.series_name AS seriesName,c.poster,COUNT(*) AS plays,COUNT(DISTINCT e.user_id) AS viewers FROM watch_events e JOIN catalog c ON c.id=e.media_id WHERE e.event_type='play' AND e.created_at>=? GROUP BY CASE WHEN c.series_name!='' THEN 'tv:'||LOWER(TRIM(c.series_name)) ELSE c.id END ORDER BY plays DESC LIMIT 10"
+    ).bind(since).all(),
+    db.prepare(
+      "SELECT u.username,COUNT(*) AS plays FROM watch_events e JOIN users u ON u.id=e.user_id WHERE e.event_type='play' AND e.created_at>=? GROUP BY u.id ORDER BY plays DESC LIMIT 10"
+    ).bind(since).all(),
+    titleReader(db)
+  ]);
+  return json({
+    days,
+    summary: summary.results || [],
+    recentErrors: (recentErrors.results || []).map(({ createdAt, username, errorCode, ...row }) => ({
+      createdAt,
+      username,
+      errorCode,
+      title: nameOf(row, { episode: true })
+    })),
+    topTitles: (topTitles.results || []).map(({ poster, plays, viewers, ...row }) => ({
+      title: nameOf(row),
+      type: row.seriesName ? "tv" : "movie",
+      poster,
+      plays,
+      viewers
+    })),
+    topUsers: topUsers.results || []
+  });
+}
+
+// src/lib/users.js
+async function isImageUrl(url) {
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      redirect: "follow",
+      headers: { Range: "bytes=0-0", Accept: "image/*" },
+      signal: AbortSignal.timeout(6e3)
+    });
+    const type = String(res.headers.get("content-type") || "").toLowerCase();
+    res.body?.cancel?.().catch(() => {
+    });
+    return res.ok && /^image\/(jpeg|png|webp|gif|avif)/.test(type);
+  } catch {
+    return false;
+  }
+}
+async function users(db) {
+  await Promise.all([ensureUserAvatarColumn(db), ensureProfileTables(db), ensureWatchTables(db)]);
+  const r = await db.prepare(
+    `SELECT u.id,u.username,u.role,u.disabled,u.avatar_url AS avatarUrl,u.created_at,
+        (SELECT COUNT(*) FROM profiles p WHERE p.user_id=u.id) AS profiles,
+        MAX(
+          COALESCE((SELECT MAX(g.updated_at) FROM profile_progress g JOIN profiles p ON p.id=g.profile_id WHERE p.user_id=u.id),0),
+          COALESCE((SELECT MAX(e.created_at) FROM watch_events e WHERE e.user_id=u.id),0)
+        ) AS lastPlay
+      FROM users u ORDER BY u.id`
+  ).all();
+  return json({ users: r.results || [] });
+}
+async function createUser(db, req) {
+  const v = await input(req);
+  if (!userValid(v.username) || !passValid(v.password))
+    return fail("Usuario inv\xE1lido o contrase\xF1a de menos de 8 caracteres.", 400);
+  const p = await createPassword(v.password);
+  try {
+    const r = await db.prepare("INSERT INTO users(username,password_hash,salt,role,created_at) VALUES(?,?,?,'viewer',?)").bind(v.username, p.hash, p.salt, now()).run();
+    return json({ id: r.meta.last_row_id, username: v.username }, 201);
+  } catch {
+    return fail("El usuario ya existe o no se pudo crear.", 409);
+  }
+}
+async function deleteUser(db, me, id) {
+  await ensureUserAvatarColumn(db);
+  const u = await db.prepare("SELECT id,username,role FROM users WHERE id=?").bind(id).first();
+  if (!u) return fail("Usuario inexistente.", 404);
+  if (u.role === "admin") return fail("No se puede eliminar al administrador.", 403);
+  if (Number(u.id) === Number(me.id)) return fail("No puedes eliminar tu propia cuenta.", 403);
+  await ensureSuggestionTable(db);
+  await ensureWatchTables(db);
+  await purgeUserProfiles(db, id);
+  await db.batch([
+    db.prepare("DELETE FROM sessions WHERE user_id=?").bind(id),
+    db.prepare("DELETE FROM watch_progress WHERE user_id=?").bind(id),
+    db.prepare("DELETE FROM watch_events WHERE user_id=?").bind(id),
+    db.prepare("DELETE FROM title_suggestions WHERE user_id=?").bind(id),
+    db.prepare("DELETE FROM users WHERE id=?").bind(id)
+  ]);
+  return json({ ok: true, deleted: u.username });
+}
+async function updateUser(db, req, me, id) {
+  await ensureUserAvatarColumn(db);
+  const v = await input(req);
+  const u = await db.prepare("SELECT * FROM users WHERE id=?").bind(id).first();
+  if (!u) return fail("Usuario inexistente.", 404);
+  if (u.role === "admin" && v.disabled === true) return fail("No se puede desactivar el administrador.", 403);
+  if (typeof v.disabled === "boolean") {
+    await db.prepare("UPDATE users SET disabled=? WHERE id=?").bind(v.disabled ? 1 : 0, id).run();
+    if (v.disabled) await db.prepare("DELETE FROM sessions WHERE user_id=?").bind(id).run();
+  }
+  if (v.avatarUrl !== void 0) {
+    if (typeof v.avatarUrl !== "string" || v.avatarUrl.length > 1e3)
+      return fail("La imagen debe ser una URL HTTPS v\xE1lida.", 400);
+    const avatarUrl = v.avatarUrl.trim();
+    if (avatarUrl) {
+      let parsed;
+      try {
+        parsed = new URL(avatarUrl);
+      } catch {
+        return fail("La imagen debe ser una URL HTTPS v\xE1lida.", 400);
+      }
+      if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password)
+        return fail("La imagen debe ser una URL HTTPS v\xE1lida.", 400);
+      if (!await isImageUrl(avatarUrl))
+        return fail(
+          "Ese enlace no es una imagen: los perfiles de Instagram o Facebook son p\xE1ginas web. Tambi\xE9n se puede subir una foto al editar el perfil.",
+          400
+        );
+    }
+    await db.prepare("UPDATE users SET avatar_url=? WHERE id=?").bind(avatarUrl, id).run();
+  }
+  if (v.password !== void 0) {
+    if (!passValid(v.password)) return fail("La contrase\xF1a debe tener entre 8 y 128 caracteres.", 400);
+    const p = await createPassword(v.password);
+    await db.prepare("UPDATE users SET password_hash=?,salt=? WHERE id=?").bind(p.hash, p.salt, id).run();
+    await db.prepare("DELETE FROM sessions WHERE user_id=?").bind(id).run();
+  }
+  return json({ ok: true });
+}
+
+// src/lib/drive.js
+var API = "https://www.googleapis.com/drive/v3/";
+var FOLDER = "application/vnd.google-apps.folder";
+var SHORTCUT = "application/vnd.google-apps.shortcut";
+var VIDEO_NAME = /\.(mkv|mp4|webm|avi|mov|m4v|ts)$/i;
+var FILE_ID = /^[A-Za-z0-9_-]{10,150}$/;
+var LIST_FIELDS = "nextPageToken,files(id,name,mimeType,size,parents,createdTime,videoMediaMetadata(width,height),shortcutDetails(targetId,targetMimeType))";
+var MAX_REQUESTS = 44;
+var FOLDERS_PER_QUERY = 40;
+var MAX_DEPTH = 12;
+var LARGE_FILE = 100 * 1024 * 1024;
+var driveRetry = { delays: [400, 1200] };
+var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var errorReason = async (response) => {
+  const body = await response.json().catch(() => null);
+  return body?.error?.errors?.[0]?.reason || body?.error?.status || "";
+};
+function driveSession(env) {
+  let used = 0;
+  async function get(endpoint, params = {}) {
+    const url = new URL(API + endpoint);
+    url.searchParams.set("supportsAllDrives", "true");
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+    let renewed = false;
+    for (let attempt = 0; ; ) {
+      if (used >= MAX_REQUESTS)
+        throw new HttpError(
+          502,
+          "La carpeta de Google Drive tiene demasiadas subcarpetas para leerla de una vez."
+        );
+      used++;
+      const token = await getDriveAccessToken(env);
+      let response = null;
+      try {
+        response = await fetch(url.toString(), {
+          headers: { Authorization: "Bearer " + token },
+          signal: AbortSignal.timeout(15e3)
+        });
+      } catch {
+      }
+      if (response?.ok) return response.json();
+      if (response?.status === 404) return null;
+      if (response?.status === 401 && !renewed) {
+        renewed = true;
+        resetDriveToken();
+        continue;
+      }
+      const reason = response ? await errorReason(response) : "";
+      const temporary = !response || response.status === 429 || response.status >= 500 || /ratelimit|backenderror/i.test(reason);
+      if (temporary && attempt < driveRetry.delays.length) {
+        await wait(driveRetry.delays[attempt++]);
+        continue;
+      }
+      if (!response)
+        throw new HttpError(502, "No se pudo conectar con Google Drive. Int\xE9ntalo otra vez en un momento.");
+      if (temporary)
+        throw new HttpError(
+          502,
+          "Google Drive est\xE1 saturado ahora mismo. Int\xE9ntalo otra vez en unos minutos."
+        );
+      throw new HttpError(
+        502,
+        response.status === 401 || response.status === 403 ? "Google Drive no deja leer la carpeta: hay que renovar el acceso del servidor." : `Google Drive respondi\xF3 con un error (${response.status}).`
+      );
+    }
+  }
+  return { get, left: () => MAX_REQUESTS - used };
+}
+function folderIdFrom(text) {
+  const raw = String(text || "").trim();
+  const id = /\/folders\/([A-Za-z0-9_-]{10,150})/.exec(raw)?.[1] || /[?&]id=([A-Za-z0-9_-]{10,150})/.exec(raw)?.[1] || raw;
+  return FILE_ID.test(id) ? id : "";
+}
+async function readFolder(drive, id) {
+  const folder = await drive.get("files/" + id, { fields: "id,name,mimeType,trashed,parents" });
+  return folder && folder.mimeType === FOLDER && !folder.trashed ? folder : null;
+}
+function cleanTitle(name) {
+  const base = name.replace(VIDEO_NAME, "");
+  const clean = base.replace(/[._]/g, " ").replace(/\b(?:2160p|1080p|720p|480p|web[- ]?dl|bdrip|bluray|full hd)\b/gi, "").replace(/\s+/g, " ").trim();
+  return (clean || base.trim() || "Sin t\xEDtulo").slice(0, 150).trim();
+}
+function seriesFrom(path) {
+  const at = path.findIndex((part) => /^series?$/i.test(part.trim()));
+  return at < 0 ? "" : (path[at + 1] || "Series").trim().slice(0, 180);
+}
+async function listChildren(drive, folders) {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const query = {
+    q: `trashed=false and (${folders.map((folder) => `'${folder.id}' in parents`).join(" or ")})`,
+    fields: LIST_FIELDS,
+    pageSize: "1000",
+    includeItemsFromAllDrives: "true"
+  };
+  const found = [];
+  let complete = true, pageToken = "";
+  do {
+    const page = await drive.get("files", pageToken ? { ...query, pageToken } : query);
+    if (!page) {
+      complete = false;
+      break;
+    }
+    for (const file of page.files || []) {
+      const folder = folders.length === 1 ? folders[0] : byId.get((file.parents || []).find((id) => byId.has(id)));
+      if (folder) found.push({ folder, file });
+      else complete = false;
+    }
+    pageToken = page.nextPageToken || "";
+  } while (pageToken);
+  if (folders.length === 1) return { found, missing: complete ? [] : folders };
+  if (complete && found.length) return { found, missing: [] };
+  const each = { found: [], missing: [] };
+  for (const folder of folders) {
+    const one = await listChildren(drive, [folder]);
+    each.found.push(...one.found);
+    each.missing.push(...one.missing);
+  }
+  return each;
+}
+async function scanFolder(drive, rootId) {
+  const videos = /* @__PURE__ */ new Map(), folders = /* @__PURE__ */ new Set([rootId]), skipped = [];
+  let level = [{ id: rootId, path: [] }];
+  for (let depth = 0; level.length && depth < MAX_DEPTH; depth++) {
+    const next = [];
+    for (let i = 0; i < level.length; i += FOLDERS_PER_QUERY) {
+      const { found, missing } = await listChildren(drive, level.slice(i, i + FOLDERS_PER_QUERY));
+      for (const folder of missing) {
+        if (folder.id === rootId)
+          throw new HttpError(
+            409,
+            "No encuentro tu carpeta de Google Drive. Elige otra vez la carpeta de las pel\xEDculas."
+          );
+        skipped.push({ name: folder.path.at(-1), reason: "No tengo acceso a esta carpeta" });
+      }
+      for (const { folder, file } of found) {
+        const link = file.mimeType === SHORTCUT ? file.shortcutDetails || {} : null;
+        const id = link ? link.targetId : file.id, type = String((link ? link.targetMimeType : file.mimeType) || "");
+        if (!FILE_ID.test(id || "")) continue;
+        if (type === FOLDER) {
+          if (folders.has(id)) continue;
+          folders.add(id);
+          next.push({ id, path: [...folder.path, file.name] });
+        } else if (type.startsWith("video/") || VIDEO_NAME.test(file.name)) {
+          if (videos.has(id)) continue;
+          videos.set(id, {
+            id: "gdrive-" + id,
+            fileId: id,
+            name: file.name,
+            title: cleanTitle(file.name),
+            seriesName: seriesFrom(folder.path),
+            path: folder.path.join(" / ").slice(0, 500),
+            height: Number(file.videoMediaMetadata?.height) || 0,
+            size: Number(file.size) || 0,
+            createdTime: String(file.createdTime || "")
+          });
+        } else if (Number(file.size) > LARGE_FILE)
+          skipped.push({ name: file.name, reason: "No es un v\xEDdeo" });
+      }
+    }
+    level = next;
+  }
+  return { videos: [...videos.values()], folders, skipped };
+}
+async function findRoot(drive, row) {
+  const parts = String(row.path || "").split(" / ").filter(Boolean);
+  let current = await drive.get("files/" + row.fileId, { fields: "id,parents" });
+  for (const name of parts.reverse()) {
+    const parent = current?.parents?.[0];
+    if (!parent) return null;
+    current = await readFolder(drive, parent);
+    if (!current || current.name !== name) return null;
+  }
+  const root = current?.parents?.[0];
+  return root ? readFolder(drive, root) : null;
+}
+
+// src/lib/library.js
+var SETTINGS = "library";
+var LAST = "library_last";
+var HISTORY = "library_history";
+var LOCK = "library_lock";
+var LOCK_SECONDS = 120;
+var HISTORY_KEEP = 12;
+var CHECK_MISSING = 25;
+var CHECK_AT_ONCE = 5;
+var ROWS_PER_STATEMENT = 300;
+async function ensureDriveFilesTable(db) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS drive_files (file_id TEXT PRIMARY KEY, name TEXT NOT NULL)").run();
+}
+var readRows = async (statement) => (await statement.all()).results || [];
+var catalogRows = (db) => readRows(
+  db.prepare(
+    "SELECT id,title,genre,year,description,poster,file_id AS fileId,series_name AS seriesName,path,height,size,updated_at AS addedAt FROM catalog ORDER BY updated_at DESC"
+  )
+);
+var driveNames = async (db) => new Map((await readRows(db.prepare("SELECT file_id,name FROM drive_files"))).map((x) => [x.file_id, x.name]));
+var parsePayload = (card) => {
+  try {
+    return JSON.parse(card?.payload_json || "{}");
+  } catch {
+    return {};
+  }
+};
+function cardReader(cards) {
+  const byKey = new Map(cards.map((card) => [card.item_key, card]));
+  return (key) => {
+    const card = byKey.get(key);
+    return card && (card.status === "auto" || card.status === "manual") ? parsePayload(card) : null;
+  };
+}
+var cardFields = (video, card) => ({
+  title: video.seriesName ? video.title : card?.title || video.title,
+  genre: card?.genre || "Otros",
+  year: card?.year || "",
+  description: card?.description || "",
+  poster: card?.poster || ""
+});
+async function librarySettings(db) {
+  const saved = await getState(db, SETTINGS);
+  return { root: saved?.root || "", rootName: saved?.rootName || "", auto: saved?.auto === true };
+}
+async function resolveSettings(db, drive, rows) {
+  const settings = await librarySettings(db);
+  if (settings.root) return settings;
+  const placed = rows.filter((row) => row.path), tops = /* @__PURE__ */ new Set(), first = [], rest = [];
+  for (const row of placed) {
+    const top = row.path.split(" / ")[0];
+    (tops.has(top) ? rest : first).push(row);
+    tops.add(top);
+  }
+  const votes = /* @__PURE__ */ new Map();
+  for (const row of [...first, ...rest].slice(0, 5)) {
+    const root = await findRoot(drive, row);
+    if (!root) continue;
+    const count = (votes.get(root.id) || 0) + 1;
+    votes.set(root.id, count);
+    if (count < Math.min(2, placed.length)) continue;
+    Object.assign(settings, { root: root.id, rootName: root.name });
+    await setState(db, SETTINGS, settings);
+    return settings;
+  }
+  throw new HttpError(409, "Elige la carpeta de Google Drive donde guardas las pel\xEDculas y las series.");
+}
+async function confirmMissing(drive, missing, folders, names) {
+  const gone = [];
+  for (let i = 0; i < missing.length; i += CHECK_AT_ONCE) {
+    const group = missing.slice(i, i + CHECK_AT_ONCE);
+    if (drive.left() < group.length * 2) break;
+    const files = await Promise.all(
+      group.map((row) => drive.get("files/" + row.fileId, { fields: "id,trashed,parents" }))
+    );
+    files.forEach((file, n) => {
+      const row = group[n], inFolder = (file?.parents || []).some((id) => folders.has(id)), cameFromFolder = names.has(row.fileId) || !!row.path;
+      if (!file || file.trashed || !inFolder && cameFromFolder) gone.push(row);
+    });
+  }
+  return gone;
+}
+async function compare(db, env) {
+  if (!driveConfigured(env)) throw new HttpError(503, "El servidor todav\xEDa no tiene acceso a Google Drive.");
+  await Promise.all([ensureDriveFilesTable(db), metadataTable(db)]);
+  const [rows, cards, names] = await Promise.all([catalogRows(db), metadataRows(db), driveNames(db)]);
+  const drive = driveSession(env), settings = await resolveSettings(db, drive, rows), scan = await scanFolder(drive, settings.root);
+  if (!scan.videos.length)
+    throw new HttpError(409, `No encontr\xE9 ning\xFAn v\xEDdeo en la carpeta \xAB${settings.rootName || "elegida"}\xBB.`);
+  const cardOf = cardReader(cards), saved = new Map(rows.map((row) => [row.id, row])), found = new Set(scan.videos.map((video) => video.id)), seriesNow = new Set(scan.videos.map((video) => video.seriesName));
+  const renamed = /* @__PURE__ */ new Map();
+  for (const video of scan.videos) {
+    const before = saved.get(video.id)?.seriesName;
+    if (before && video.seriesName && before !== video.seriesName && !seriesNow.has(before))
+      renamed.set(
+        before,
+        renamed.has(before) && renamed.get(before) !== video.seriesName ? "" : video.seriesName
+      );
+  }
+  for (const [before, after] of renamed) if (!after) renamed.delete(before);
+  const added = [], changed = [];
+  for (const video of scan.videos) {
+    const row = saved.get(video.id), key = metadataKey(video);
+    if (!row) {
+      added.push({ ...video, ...cardFields(video, cardOf(key)) });
+      continue;
+    }
+    const next = {
+      ...row,
+      seriesName: video.seriesName,
+      path: video.path,
+      // Google tarda en medir un vídeo recién subido: un dato que falta no borra el que ya había.
+      height: video.height || row.height || 0,
+      size: video.size || row.size || 0
+    };
+    const otherTitle = metadataKey(row) !== key && renamed.get(row.seriesName) !== video.seriesName;
+    if (otherTitle) Object.assign(next, cardFields(video, cardOf(key)));
+    else if (video.seriesName || !cardOf(key)) next.title = video.title;
+    const moved = next.title !== row.title || next.seriesName !== row.seriesName || next.path !== row.path || otherTitle;
+    if (moved || next.height !== (row.height || 0) || next.size !== (row.size || 0))
+      changed.push({ row, next, moved, otherTitle });
+  }
+  const missing = rows.filter((row) => !found.has(row.id)), checked = missing.length <= CHECK_MISSING, removed = checked ? await confirmMissing(drive, missing, scan.folders, names) : missing;
+  return {
+    settings,
+    scan,
+    names,
+    cardOf,
+    added,
+    changed,
+    renamed,
+    removed,
+    needsConfirm: !checked || removed.length > Math.max(10, rows.length * 0.25)
+  };
+}
+function groupTitles(list, cardOf) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const item of list) {
+    const key = metadataKey(item), group = groups.get(key);
+    if (group) group.files++;
+    else
+      groups.set(key, {
+        key,
+        type: item.seriesName ? "tv" : "movie",
+        title: item.seriesName ? cardOf(key)?.title || item.seriesName : item.title,
+        files: 1
+      });
+  }
+  return [...groups.values()];
+}
+var report = (plan) => {
+  const added = groupTitles(plan.added, plan.cardOf), removed = groupTitles(plan.removed, plan.cardOf), moved = groupTitles(
+    plan.changed.filter((change) => change.moved).map((change) => change.next),
+    plan.cardOf
+  );
+  return {
+    found: plan.scan.videos.length,
+    added,
+    removed,
+    moved,
+    skipped: plan.scan.skipped.slice(0, 20),
+    needsConfirm: plan.needsConfirm,
+    upToDate: !added.length && !removed.length && !moved.length
+  };
+};
+var COLUMNS = {
+  id: "id",
+  title: "title",
+  genre: "genre",
+  year: "year",
+  description: "description",
+  poster: "poster",
+  fileId: "file_id",
+  seriesName: "series_name",
+  path: "path",
+  height: "height",
+  size: "size",
+  addedAt: "updated_at"
+};
+function saveRows(db, rows, update = []) {
+  const keys = Object.keys(COLUMNS), statements = [];
+  const sql = `INSERT INTO catalog(${keys.map((key) => COLUMNS[key]).join(",")}) SELECT ${keys.map((key) => `json_extract(value,'$.${key}')`).join(",")} FROM json_each(?) WHERE true ON CONFLICT(id) DO ` + (update.length ? "UPDATE SET " + update.map((key) => `${COLUMNS[key]}=excluded.${COLUMNS[key]}`).join(",") : "NOTHING");
+  for (let i = 0; i < rows.length; i += ROWS_PER_STATEMENT) {
+    const part = rows.slice(i, i + ROWS_PER_STATEMENT).map((row) => Object.fromEntries(keys.map((key) => [key, row[key]])));
+    statements.push(db.prepare(sql).bind(JSON.stringify(part)));
+  }
+  return statements;
+}
+var inList = "IN (SELECT value FROM json_each(?))";
+async function applyPlan(db, plan, { remove }) {
+  const { scan, names, cardOf, changed, renamed } = plan, statements = [];
+  const added = [...plan.added].sort(
+    (a, b) => a.createdTime.localeCompare(b.createdTime) || a.title.localeCompare(b.title, "es", { numeric: true })
+  ), start = now() - added.length + 1;
+  statements.push(
+    ...saveRows(
+      db,
+      added.map((row, i) => ({ ...row, addedAt: start + i }))
+    )
+  );
+  const place = ["seriesName", "path", "height", "size"], titled = (change) => change.next.title !== change.row.title, nextOf = (list) => list.map((change) => change.next);
+  statements.push(
+    ...saveRows(db, nextOf(changed.filter((c) => c.otherTitle)), [
+      ...place,
+      "title",
+      "genre",
+      "year",
+      "description",
+      "poster"
+    ]),
+    ...saveRows(db, nextOf(changed.filter((c) => !c.otherTitle && titled(c))), [...place, "title"]),
+    ...saveRows(db, nextOf(changed.filter((c) => !c.otherTitle && !titled(c))), place)
+  );
+  const again = changed.filter((c) => !c.next.seriesName && titled(c)).map((c) => metadataKey(c.next));
+  if (again.length)
+    statements.push(
+      db.prepare(`DELETE FROM metadata_match WHERE status IN ('review','skipped') AND item_key ${inList}`).bind(JSON.stringify(again))
+    );
+  if (renamed.size) await Promise.all([ensureProfileTables(db), ensureHiddenTable(db)]);
+  for (const [before, after] of renamed) {
+    const oldKey = metadataKey({ seriesName: before }), newKey = metadataKey({ seriesName: after });
+    if (oldKey !== newKey) {
+      if (cardOf(oldKey) && !cardOf(newKey))
+        statements.push(
+          db.prepare("DELETE FROM metadata_match WHERE item_key=?").bind(newKey),
+          db.prepare("UPDATE metadata_match SET item_key=? WHERE item_key=?").bind(newKey, oldKey)
+        );
+      statements.push(
+        db.prepare("UPDATE OR IGNORE catalog_hidden SET item_key=? WHERE item_key=?").bind(newKey, oldKey)
+      );
+    }
+    statements.push(
+      db.prepare("UPDATE OR IGNORE profile_favorites SET item_key=? WHERE item_key=?").bind("tv:" + after, "tv:" + before)
+    );
+  }
+  const filenames = scan.videos.filter((video) => names.get(video.fileId) !== video.name).map((video) => ({ id: video.fileId, name: video.name }));
+  for (let i = 0; i < filenames.length; i += ROWS_PER_STATEMENT)
+    statements.push(
+      db.prepare(
+        "INSERT INTO drive_files(file_id,name) SELECT json_extract(value,'$.id'),json_extract(value,'$.name') FROM json_each(?) WHERE true ON CONFLICT(file_id) DO UPDATE SET name=excluded.name"
+      ).bind(JSON.stringify(filenames.slice(i, i + ROWS_PER_STATEMENT)))
+    );
+  if (remove && plan.removed.length)
+    statements.push(
+      db.prepare(`DELETE FROM catalog WHERE id ${inList}`).bind(JSON.stringify(plan.removed.map((row) => row.id))),
+      db.prepare(`DELETE FROM drive_files WHERE file_id ${inList}`).bind(JSON.stringify(plan.removed.map((row) => row.fileId)))
+    );
+  if (statements.length) await db.batch(statements);
+}
+async function withLock(db, task) {
+  await ensureAppState(db);
+  const owner = crypto.randomUUID(), time = now();
+  const taken = await db.prepare(
+    "INSERT INTO app_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE app_state.updated_at<?"
+  ).bind(LOCK, owner, time, time - LOCK_SECONDS).run();
+  if (!taken.meta?.changes)
+    throw new HttpError(423, "El cat\xE1logo ya se est\xE1 actualizando. Espera unos segundos y vuelve a mirar.");
+  try {
+    return await task();
+  } finally {
+    await db.prepare("DELETE FROM app_state WHERE key=? AND value=?").bind(LOCK, owner).run();
+  }
+}
+var messageOf = (e) => e instanceof HttpError ? e.message : "No se pudo actualizar el cat\xE1logo.";
+var brief = (groups) => ({
+  total: groups.length,
+  titles: groups.slice(0, 12).map(({ title, type, files }) => ({ title, type, files }))
+});
+async function previewLibrary(db, env) {
+  return report(await compare(db, env));
+}
+async function syncLibrary(db, env, { confirm = 0, auto = false } = {}) {
+  return withLock(db, async () => {
+    const before = await getState(db, LAST);
+    try {
+      const plan = await compare(db, env), result = report(plan), waiting = plan.needsConfirm && plan.removed.length > confirm;
+      await applyPlan(db, plan, { remove: !waiting });
+      const done = { ...result, auto, needsConfirm: waiting, waiting: waiting ? result.removed : [] };
+      if (waiting) done.removed = [];
+      await setState(db, LAST, {
+        ok: true,
+        okAt: now(),
+        auto,
+        found: done.found,
+        skipped: done.skipped,
+        waiting: brief(done.waiting)
+      });
+      if (done.added.length || done.removed.length) {
+        const history = (await getState(db, HISTORY))?.entries || [];
+        history.unshift({ at: now(), auto, added: brief(done.added), removed: brief(done.removed) });
+        await setState(db, HISTORY, { entries: history.slice(0, HISTORY_KEEP) });
+      }
+      return done;
+    } catch (e) {
+      await setState(db, LAST, { ok: false, okAt: before?.okAt || 0, auto, error: messageOf(e) });
+      throw e;
+    }
+  });
+}
+async function autoSync(db, env) {
+  if (!driveConfigured(env) || !(await librarySettings(db)).auto) return null;
+  const before = await getState(db, LAST);
+  try {
+    return await syncLibrary(db, env, { auto: true });
+  } catch (e) {
+    if (e.status === 423) return null;
+    console.error("Actualizaci\xF3n autom\xE1tica del cat\xE1logo:", e);
+    if (before?.ok !== false)
+      await sendAlert(env, "ANTOO: no se pudo actualizar el cat\xE1logo desde Google Drive. " + messageOf(e));
+    return null;
+  }
+}
+var cardStatus = (card) => !card || card.status === "working" || card.status === "retry" || staleMetadataReview(card) ? "searching" : card.status;
+async function libraryReport(db, env) {
+  await Promise.all([
+    ensureDriveFilesTable(db),
+    ensureHiddenTable(db),
+    metadataTable(db),
+    ensureAppState(db)
+  ]);
+  const [settings, last, history, running, rows, cards, names, hidden, metadata] = await Promise.all([
+    librarySettings(db),
+    getState(db, LAST),
+    getState(db, HISTORY),
+    db.prepare("SELECT 1 AS busy FROM app_state WHERE key=? AND updated_at>=?").bind(LOCK, now() - LOCK_SECONDS).first(),
+    catalogRows(db),
+    metadataRows(db),
+    driveNames(db),
+    hiddenKeys(db),
+    metadataStatus(db, env)
+  ]);
+  const byKey = new Map(cards.map((card) => [card.item_key, card])), titles = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const key = metadataKey(row);
+    let title = titles.get(key);
+    if (!title) {
+      const card = byKey.get(key), payload = parsePayload(card), status = cardStatus(card), accepted = status === "auto" || status === "manual";
+      title = {
+        key,
+        type: row.seriesName ? "tv" : "movie",
+        title: row.seriesName ? accepted && payload.title || row.seriesName : row.title,
+        seriesName: row.seriesName,
+        genre: row.genre,
+        year: row.year,
+        description: row.description,
+        poster: row.poster,
+        backdrop: accepted && payload.backdrop || "",
+        rating: accepted && payload.rating || 0,
+        duration: accepted && payload.duration || 0,
+        tmdbId: card?.tmdb_id || null,
+        status,
+        hidden: hidden.has(key),
+        addedAt: 0,
+        files: []
+      };
+      if (status === "review") {
+        const parsed = parseMediaName(row.seriesName || row.title, {
+          series: !!row.seriesName,
+          path: row.path
+        });
+        title.query = payload.query || parsed.name;
+        title.suggestions = Array.isArray(payload.suggestions) ? payload.suggestions.slice(0, 5) : [];
+      }
+      titles.set(key, title);
+    }
+    title.addedAt = Math.max(title.addedAt, Number(row.addedAt) || 0);
+    title.files.push({
+      fileId: row.fileId,
+      name: names.get(row.fileId) || row.title,
+      path: row.path,
+      size: row.size || 0,
+      height: row.height || 0
+    });
+  }
+  return json({
+    settings: { ...settings, configured: driveConfigured(env) },
+    last,
+    history: history?.entries || [],
+    running: !!running,
+    metadata,
+    titles: [...titles.values()]
+  });
+}
+async function updateLibrary(db, env, req) {
+  const v = await input(req), settings = await librarySettings(db);
+  if (v.auto !== void 0) {
+    if (typeof v.auto !== "boolean") return fail("Valor no v\xE1lido.", 400);
+    settings.auto = v.auto;
+  }
+  if (v.folder !== void 0) {
+    const id = folderIdFrom(v.folder);
+    if (!id) return fail("Pega el enlace de la carpeta de Google Drive.", 400);
+    if (!driveConfigured(env)) return fail("El servidor todav\xEDa no tiene acceso a Google Drive.", 503);
+    const folder = await readFolder(driveSession(env), id);
+    if (!folder)
+      return fail(
+        "No puedo abrir esa carpeta. Comprueba que el enlace sea de una carpeta y no de un archivo.",
+        400
+      );
+    Object.assign(settings, { root: folder.id, rootName: folder.name });
+  }
+  await setState(db, SETTINGS, settings);
+  return json({ ok: true, settings: { ...settings, configured: driveConfigured(env) } });
+}
+async function hideTitle(db, req) {
+  const v = await input(req), key = String(v.key || "");
+  if (!METADATA_KEY.test(key) || typeof v.hidden !== "boolean") return fail("Elemento no v\xE1lido.", 400);
+  await ensureHiddenTable(db);
+  await (v.hidden ? db.prepare("INSERT OR IGNORE INTO catalog_hidden(item_key,created_at) VALUES(?,?)").bind(key, now()) : db.prepare("DELETE FROM catalog_hidden WHERE item_key=?").bind(key)).run();
+  return json({ ok: true, hidden: v.hidden });
+}
+
 // src/index.js
-var BACKUP_CRON = "0 7 * * *";
+async function maintenance(db, env, time) {
+  const turn = Math.floor(time.getUTCMinutes() / 5), t = now();
+  await db.batch([
+    db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(t),
+    db.prepare("DELETE FROM attempts WHERE window_start < ?").bind(t - 900)
+  ]);
+  if (turn === 0) await runHealthCheck(db, env).catch((e) => console.error("Health check:", e));
+  if (turn === 6 && await backupDue(db, env, time)) {
+    await runBackup(db, env);
+    return;
+  }
+  const synced = turn % 3 === 2 ? await autoSync(db, env) : null;
+  if (!env.TMDB_READ_ACCESS_TOKEN) return;
+  await metadataSweep(db, env, synced ? 2 : 5);
+  await syncEpisodeMetadata(db, env, synced ? 1 : 2);
+  if (!synced) await refreshBackdropMetadata(db, env, 3);
+}
 var index_default = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url), path = url.pathname;
@@ -2193,7 +2866,7 @@ var index_default = {
           await ensureWatchTables(env.DB);
           response = await recordWatchEvent(env.DB, request, me);
         } else if (path.startsWith("/api/play/") && request.method === "POST")
-          response = await signStream(env.DB, env, safeDecodeParam(path.slice("/api/play/".length)), url);
+          response = await signStream(env.DB, env, safeDecodeParam(path.slice("/api/play/".length)), url, me);
         else if (me.role !== "admin") response = fail("Solo para el administrador.", 403);
         else if (path === "/api/admin/suggestions" && request.method === "GET") {
           await ensureSuggestionTable(env.DB);
@@ -2208,7 +2881,20 @@ var index_default = {
         } else if (path === "/api/admin/activity" && request.method === "GET") {
           await ensureWatchTables(env.DB);
           response = await adminActivity(env.DB, request);
-        } else if (path === "/api/admin/metadata/search" && request.method === "GET")
+        } else if (path === "/api/admin/library" && request.method === "GET")
+          response = await libraryReport(env.DB, env);
+        else if (path === "/api/admin/library" && request.method === "PATCH")
+          response = await updateLibrary(env.DB, env, request);
+        else if (path === "/api/admin/library/check" && request.method === "POST")
+          response = json(await previewLibrary(env.DB, env));
+        else if (path === "/api/admin/library/sync" && request.method === "POST") {
+          const { confirm } = await input(request);
+          response = json(
+            await syncLibrary(env.DB, env, { confirm: Number.isInteger(confirm) ? confirm : 0 })
+          );
+        } else if (path === "/api/admin/library/hide" && request.method === "POST")
+          response = await hideTitle(env.DB, request);
+        else if (path === "/api/admin/metadata/search" && request.method === "GET")
           response = await searchMetadata(request, env);
         else if (path === "/api/admin/metadata/details" && request.method === "GET")
           response = await metadataDetails(request, env);
@@ -2275,22 +2961,10 @@ var index_default = {
   },
   async scheduled(event, env, ctx) {
     if (!env.DB) return;
-    if (event.cron === BACKUP_CRON) {
-      if (env.BACKUPS) ctx.waitUntil(runBackup(env.DB, env).catch((e) => console.error("Backup:", e)));
-      return;
-    }
     ctx.waitUntil(
-      (async () => {
-        const t = now();
-        await env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(t).run();
-        await env.DB.prepare("DELETE FROM attempts WHERE window_start < ?").bind(t - 900).run();
-        if (new Date(event.scheduledTime || Date.now()).getUTCMinutes() < 5)
-          await runHealthCheck(env.DB, env).catch((e) => console.error("Health check:", e));
-        if (!env.TMDB_READ_ACCESS_TOKEN) return;
-        await metadataSweep(env.DB, env, 5);
-        await syncEpisodeMetadata(env.DB, env, 2);
-        await refreshBackdropMetadata(env.DB, env, 3);
-      })().catch((e) => console.error("Scheduled maintenance:", e))
+      maintenance(env.DB, env, new Date(event.scheduledTime || Date.now())).catch(
+        (e) => console.error("Scheduled maintenance:", e)
+      )
     );
   }
 };

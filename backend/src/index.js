@@ -9,7 +9,8 @@ import {
   HttpError,
   safeDecodeParam,
   json,
-  fail
+  fail,
+  input
 } from './lib/util.js';
 import {
   getUser,
@@ -22,7 +23,7 @@ import {
   changePassword,
   setup
 } from './lib/auth.js';
-import { healthReport, runHealthCheck, runBackup, backupEndpoint } from './lib/ops.js';
+import { healthReport, runHealthCheck, runBackup, backupDue, backupEndpoint } from './lib/ops.js';
 import { users, createUser, deleteUser, updateUser } from './lib/users.js';
 import {
   ensureSuggestionTable,
@@ -58,6 +59,14 @@ import {
   refreshBackdropMetadata,
   metadataRetry
 } from './lib/metadata.js';
+import {
+  libraryReport,
+  updateLibrary,
+  previewLibrary,
+  syncLibrary,
+  hideTitle,
+  autoSync
+} from './lib/library.js';
 import { signStream, getDriveAccessToken, playMedia } from './lib/stream.js';
 
 export {
@@ -73,7 +82,29 @@ export {
   metadataSweep,
   metadataReviewList
 };
-const BACKUP_CRON = '0 7 * * *';
+
+// Trabajo de fondo cada 5 minutos. Las tareas pesadas van en turnos distintos para no juntarlas en una ejecución.
+async function maintenance(db, env, time) {
+  const turn = Math.floor(time.getUTCMinutes() / 5),
+    t = now();
+  await db.batch([
+    db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(t),
+    db.prepare('DELETE FROM attempts WHERE window_start < ?').bind(t - 900)
+  ]);
+  // Una vez por hora comprueba Google Drive y avisa si el acceso dejó de funcionar.
+  if (turn === 0) await runHealthCheck(db, env).catch(e => console.error('Health check:', e));
+  if (turn === 6 && (await backupDue(db, env, time))) {
+    await runBackup(db, env);
+    return;
+  }
+  // Cada 15 minutos actualiza el catálogo, solo si el administrador encendió la actualización automática.
+  const synced = turn % 3 === 2 ? await autoSync(db, env) : null;
+  if (!env.TMDB_READ_ACCESS_TOKEN) return;
+  // Después de leer Drive quedan menos peticiones para las fichas en esta misma ejecución.
+  await metadataSweep(db, env, synced ? 2 : 5);
+  await syncEpisodeMetadata(db, env, synced ? 1 : 2);
+  if (!synced) await refreshBackdropMetadata(db, env, 3);
+}
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url),
@@ -151,7 +182,7 @@ export default {
           await ensureWatchTables(env.DB);
           response = await recordWatchEvent(env.DB, request, me);
         } else if (path.startsWith('/api/play/') && request.method === 'POST')
-          response = await signStream(env.DB, env, safeDecodeParam(path.slice('/api/play/'.length)), url);
+          response = await signStream(env.DB, env, safeDecodeParam(path.slice('/api/play/'.length)), url, me);
         else if (me.role !== 'admin') response = fail('Solo para el administrador.', 403);
         else if (path === '/api/admin/suggestions' && request.method === 'GET') {
           await ensureSuggestionTable(env.DB);
@@ -166,7 +197,20 @@ export default {
         } else if (path === '/api/admin/activity' && request.method === 'GET') {
           await ensureWatchTables(env.DB);
           response = await adminActivity(env.DB, request);
-        } else if (path === '/api/admin/metadata/search' && request.method === 'GET')
+        } else if (path === '/api/admin/library' && request.method === 'GET')
+          response = await libraryReport(env.DB, env);
+        else if (path === '/api/admin/library' && request.method === 'PATCH')
+          response = await updateLibrary(env.DB, env, request);
+        else if (path === '/api/admin/library/check' && request.method === 'POST')
+          response = json(await previewLibrary(env.DB, env));
+        else if (path === '/api/admin/library/sync' && request.method === 'POST') {
+          const { confirm } = await input(request);
+          response = json(
+            await syncLibrary(env.DB, env, { confirm: Number.isInteger(confirm) ? confirm : 0 })
+          );
+        } else if (path === '/api/admin/library/hide' && request.method === 'POST')
+          response = await hideTitle(env.DB, request);
+        else if (path === '/api/admin/metadata/search' && request.method === 'GET')
           response = await searchMetadata(request, env);
         else if (path === '/api/admin/metadata/details' && request.method === 'GET')
           response = await metadataDetails(request, env);
@@ -233,26 +277,10 @@ export default {
   },
   async scheduled(event, env, ctx) {
     if (!env.DB) return;
-    // Cron diario (07:00 UTC): copia de seguridad de D1 en R2. Cron cada 5 min: mantenimiento y metadatos.
-    if (event.cron === BACKUP_CRON) {
-      if (env.BACKUPS) ctx.waitUntil(runBackup(env.DB, env).catch(e => console.error('Backup:', e)));
-      return;
-    }
     ctx.waitUntil(
-      (async () => {
-        const t = now();
-        await env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(t).run();
-        await env.DB.prepare('DELETE FROM attempts WHERE window_start < ?')
-          .bind(t - 900)
-          .run();
-        // Una vez por hora comprueba Google Drive y avisa si el acceso dejó de funcionar.
-        if (new Date(event.scheduledTime || Date.now()).getUTCMinutes() < 5)
-          await runHealthCheck(env.DB, env).catch(e => console.error('Health check:', e));
-        if (!env.TMDB_READ_ACCESS_TOKEN) return;
-        await metadataSweep(env.DB, env, 5);
-        await syncEpisodeMetadata(env.DB, env, 2);
-        await refreshBackdropMetadata(env.DB, env, 3);
-      })().catch(e => console.error('Scheduled maintenance:', e))
+      maintenance(env.DB, env, new Date(event.scheduledTime || Date.now())).catch(e =>
+        console.error('Scheduled maintenance:', e)
+      )
     );
   }
 };

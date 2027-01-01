@@ -8,7 +8,7 @@
   const form=document.getElementById('noctra-login-form'),setup=document.getElementById('noctra-setup');
   const error=document.getElementById('login-error');
   const $=id=>document.getElementById(id);
-  const {el,icon,plural}=window.antooUI;
+  const {el,icon,plural,ago}=window.antooUI;
   const rememberedKey='noctra2.remembered-token';
   const rememberInput=$('login-remember');
   const readStorage=(store,key)=>{try{return store.getItem(key)||'';}catch{return '';}};
@@ -41,7 +41,6 @@
       try{sessionStorage.setItem('noctra2.token',value);}catch{}
     }
   }
-  // This is read-only recovery. It never republishes or overwrites Drive data.
   // Si no hay nada que enseñar ocupa la pantalla; si ya había títulos, es una línea encima de ellos.
   function catalogNotice(title='',text=''){
     $('noctra-catalog-notice')?.remove();
@@ -56,7 +55,7 @@
       el('div',{},el('strong',{text:title}),el('p',{text})),retry));
   }
   function catalogFailed(detail){
-    catalogNotice('No se pudo cargar el catálogo',me?.role==='admin'?'Tus archivos de Drive siguen ahí. No vuelvas a publicar todavía. '+detail
+    catalogNotice('No se pudo cargar el catálogo',me?.role==='admin'?'Tus archivos de Drive siguen ahí. '+detail
       :navigator.onLine?'El servidor no responde. Prueba otra vez en un momento.':'No hay conexión a internet. Prueba otra vez cuando vuelva.');
   }
 
@@ -105,7 +104,8 @@
     try{response=await fetch(root+path,{method:opts.method||'GET',headers,body:opts.body===undefined?undefined:JSON.stringify(opts.body),cache:'no-store',mode:'cors',credentials:cookieMode?'include':'omit',keepalive:Boolean(opts.keepalive)});}
     catch{throw Error(navigator.onLine===false?'No hay conexión a internet.':'No se pudo conectar con ANTOO. Revisa tu conexión y vuelve a intentarlo.');}
     let data={};try{data=await response.json();}catch{}
-    if(!response.ok)throw Error(data.error||'Error de conexión ('+response.status+').');return data;
+    if(!response.ok)throw Object.assign(Error(data.error||'Error de conexión ('+response.status+').'),{status:response.status});
+    return data;
   }
   function titleFamily(value){
     return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
@@ -114,16 +114,6 @@
       .replace(/\b(?:parte|part|pt|volumen|volume|vol|capitulo|chapter)\s*(?:n(?:um(?:ero)?)?\s*)?(?:[ivxlcdm]+|\d+)\b/g,' ')
       .replace(/\s+(?:[ivxlcdm]+|\d{1,2})$/,' ')
       .replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
-  }
-  function playerCatalog(){
-    const rows=[...cloud];
-    try{if(Array.isArray(movies))rows.push(...movies);}catch{}
-    const seen=new Set();
-    return rows.filter(item=>{
-      const id=String(item?.fileId||((typeof driveId==='function'&&item?.drive)?driveId(item.drive):'')||'');
-      if(!id||seen.has(id))return false;
-      seen.add(id);return true;
-    });
   }
   function recommendationNormalize(value){
     return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es')
@@ -169,7 +159,7 @@
   // Otras partes, versiones y títulos parecidos a una película, los más cercanos primero.
   function relatedTitles(current,limit=24){
     if(current?.seriesName)return [];
-    const all=playerCatalog();
+    const all=cloud;
     const scored=all.map(item=>({item,score:recommendationScore(current,item)})).filter(x=>x.score>0)
       .sort((x,y)=>y.score-x.score||String(x.item.title||'').localeCompare(String(y.item.title||''),'es'));
     const related=scored.map(x=>x.score>=40?{...x.item,isPart:true}:x.item);
@@ -213,6 +203,8 @@
     get user(){return me},get movies(){return cloud},get token(){return token},
     request,
     related:relatedTitles,
+    findTitle:inCatalog,
+    avatarNode,setAvatar,
     // Ya llegó un catálogo del servidor (aunque esté vacío).
     get catalogReady(){return catalogReady},
     async reloadCatalog({before}={}){
@@ -229,10 +221,10 @@
       catalogReady=true;
       // Se dibuja una sola vez, ya con el avance de cada título.
       await before;
-      window.noctraShowLibrary?.();
+      render();
       if(cloud.length)catalogNotice();
-      else if(me?.role==='admin')catalogNotice('El servidor devolvió 0 títulos','Si ya habías publicado tu videoteca, no publiques ni importes un catálogo vacío. Vuelve a cargar para comprobarlo.');
-      else catalogNotice('Todavía no hay títulos','Aparecerán aquí en cuanto se publiquen');
+      else if(me?.role==='admin')catalogNotice('El catálogo está vacío','Abre Administrar y pulsa «Actualizar ahora» para traer los vídeos de tu carpeta.');
+      else catalogNotice('Todavía no hay títulos','Aparecerán aquí en cuanto se añadan');
       window.antooRoutes?.onCatalogReady?.();
       return cloud;
     },
@@ -426,7 +418,7 @@
         if(playId!==playRequest)return;
         window.noctraWatchState?.reportError?.(m,'PLAYBACK_START');
         const message=/Película no encontrada/i.test(e.message)
-          ?'Este archivo no está publicado. Ve a Administrar → Publicar catálogo actual.'
+          ?'Este título ya no está en el catálogo.'
           :e.message;
         hint.textContent='Error al iniciar el reproductor: '+message;
         hint.hidden=false;
@@ -523,7 +515,14 @@
   // Avatar URLs are stored on each account by the API.
   let avatarUrls=Object.create(null);
   function avatarFor(username){const url=avatarUrls[username]||'';return typeof url==='string'&&/^https:\/\//i.test(url)?url:'';}
-  function setAvatar(username,url){avatarUrls[username]=url||'';}
+  function setAvatar(username,url){
+    if(avatarFor(username)===(url||''))return;
+    avatarUrls[username]=url||'';
+    if(me?.username!==username)return;
+    // La foto propia también sale en la cabecera (salvo que mande la del perfil).
+    me.avatarUrl=url||'';
+    if(!cloudApi.profile)document.querySelector('.antoo-profile-trigger')?.replaceChildren(avatarNode(username));
+  }
   function avatarNode(username,large=false){
     const photo=document.createElement('span');photo.className='antoo-profile-avatar'+(large?' antoo-avatar-large':'');
     const url=avatarFor(username);
@@ -549,7 +548,7 @@
         el('p',{class:'hbo-profile-stats',text:plural(saved,'título','títulos')+' en Mi lista · '+started+' a medias'})),
       el('div',{class:'hbo-profile-actions'},
         window.noctraProfiles?.enabled&&row('users','Cambiar de perfil',()=>window.noctraProfiles.manageProfiles()),
-        me.role==='admin'&&row('shield','Administrar',leave(openAdmin)),
+        me.role==='admin'&&row('shield','Administrar',leave(()=>window.antooAdmin.open())),
         row('message','Sugerir un título',leave(()=>$('suggest-open').click())),
         row('key','Cambiar contraseña',leave(()=>openPasswordDialog(false))),
         row('refresh','Actualizar la página',()=>location.reload())),
@@ -558,6 +557,8 @@
       el('p',{class:'tmdb-credit'},'Datos e imágenes de ',el('a',{href:'https://www.themoviedb.org/',target:'_blank',rel:'noopener',text:'TMDB'}),'. This product uses the TMDB API but is not endorsed or certified by TMDB.'));
     modal.showModal();
   }
+  const norm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  function inCatalog(title){const k=norm(title);if(!k)return null;return cloud.find(m=>norm(m.seriesTitle||m.seriesName||m.title)===k)||null;}
   function setupSuggestionUI(){
     const dialog=$('suggestion-dialog'),form=$('suggestion-form'),open=$('suggest-open'),history=$('my-suggestions'),status=$('suggestion-status');
     if(!dialog||!form||!open)return;
@@ -574,7 +575,7 @@
           const row=document.createElement('article');row.className='suggestion-history-row';
           const title=document.createElement('strong');title.textContent=item.title+(item.year?' ('+item.year+')':'');
           const meta=document.createElement('span');meta.className='suggestion-status-tag is-'+(item.status||'pending');meta.textContent=labels[item.status]||'En revisión';
-          const date=document.createElement('small');date.textContent=(item.type==='tv'?'Serie':'Película')+(fmtDate(item.createdAt)?' · '+fmtDate(item.createdAt):'');
+          const date=document.createElement('small');date.textContent=[item.type==='tv'?'Serie':'Película',ago(item.createdAt)].filter(Boolean).join(' · ');
           row.append(title,meta,date);history.append(row);
         }
       }catch(e){history.textContent='No se pudieron cargar tus sugerencias: '+e.message;}
@@ -612,7 +613,7 @@
   function userbar(){
     const prof=cloudApi.profile,name=prof?prof.name:me.username;
     document.querySelector('.header-right').append(el('div',{class:'noctra-userbar'},
-      me.role==='admin'&&el('button',{class:'text-button',type:'button',text:'Administrar',onclick:()=>openAdmin()}),
+      me.role==='admin'&&el('button',{class:'text-button',type:'button',text:'Administrar',onclick:()=>window.antooAdmin.open()}),
       el('button',{class:'antoo-profile-trigger',type:'button',title:name,'aria-label':'Perfil de '+name,onclick:openProfile},
         prof&&window.noctraProfiles?window.noctraProfiles.avatarNode(prof):avatarNode(me.username))));
   }
@@ -625,19 +626,15 @@
     const script=file=>{document.head.append(el('link',{rel:'preload',as:'script',href:file}));return ()=>load(file);};
     const steps=[
       script('profiles.js?v=5bb52d7b'),()=>window.noctraProfiles.init(cloudApi),
-      script('app.js?v=1ad80eba'),script('drive.js?v=a95dd8a9'),script('watch-state.js?v=09a3adb9'),script('ux.js?v=864b418d')
+      script('app.js?v=82c7bd28'),script('drive.js?v=b50b7434'),script('watch-state.js?v=09a3adb9'),script('ux.js?v=864b418d')
     ];
+    if(me.role==='admin')steps.push(script('antoo-admin.js?v=1f7b1cd3'));
     for(const step of steps)await step();
     loaded=true;userbar();
-    const admin=me.role==='admin';
-    document.body.classList.toggle('noctra-admin',admin);
-    if(!admin)document.querySelectorAll('#editor, #import, #export, #import-file').forEach(node=>{node.hidden=true;node.disabled=true;});
     catalogSkeleton(true);
     try{await cloudApi.reloadCatalog({before:window.noctraWatchState.ready(1200)});}
     catch(e){console.warn('ANTOO catalog read failed:',e);}
     finally{catalogSkeleton(false);}
-    // Las fichas que falten se completan solas cuando entra quien administra.
-    if(admin)void window.noctraMetadataAdmin?.autoStart?.(cloudApi,request);
   }
   async function init(){try{if(!validApi){msg('Configura primero Cloudflare: abre config.js y reemplaza TU-WORKER.');return;}const s=await request('/api/status');setup.hidden=!!s.ready;form.hidden=!s.ready;if((token||cookieMode)&&s.ready){try{const v=await request('/api/me');await activate(v.user);}catch(e){if(/401|403|caduc|expir|inválid|invalid|autorizad|sesión/i.test(e.message)){const hadToken=!!token;clearSession();token='';if(hadToken)msg('Tu sesión terminó. Inicia sesión de nuevo.');}else throw e;}}}catch(e){msg(e.message);if(me)catalogFailed(e.message);}finally{document.body.classList.remove('auth-checking');$('auth-loading').hidden=true;if(document.body.classList.contains('auth-locked'))$('noctra-login').hidden=false;}}
   $('login-reveal').onclick=()=>{
@@ -650,221 +647,6 @@
   };
   form.addEventListener('submit',async e=>{e.preventDefault();msg('');$('login-submit').disabled=true;try{const d=await request('/api/login',{method:'POST',body:{username:$('login-username').value.trim(),password:$('login-password').value,remember:!!rememberInput?.checked,cookie:cookieMode}});saveSession(d.token||'',!!rememberInput?.checked);await activate(d.user);if(d.passwordWeak)openPasswordDialog(true);}catch(e){msg(e.message);}finally{$('login-submit').disabled=false;}});
   setup.addEventListener('submit',async e=>{e.preventDefault();msg('');$('setup-submit').disabled=true;try{await request('/api/setup',{method:'POST',body:{bootstrapSecret:$('setup-secret').value,username:$('setup-username').value.trim(),password:$('setup-password').value}});$('setup-secret').value='';$('setup-password').value='';setup.hidden=true;form.hidden=false;msg('Administrador creado. Inicia sesión.');}catch(e){msg(e.message);}finally{$('setup-submit').disabled=false;}});
-  async function openAdmin(){
-    if(me?.role!=='admin')return;
-    let d=$('noctra-admin-dialog');if(!d){d=document.createElement('dialog');d.id='noctra-admin-dialog';d.className='hbo-fullpage';d.innerHTML=`
-      <div class="admin-shell-head">
-        <h2>Administración</h2>
-        <button class="close" type="button" aria-label="Cerrar" data-icon="close"></button>
-      </div>
-      <nav class="admin-nav" aria-label="Secciones de administración">
-        <button type="button" data-admin-tab="overview" aria-pressed="true">Resumen</button>
-        <button type="button" data-admin-tab="users" aria-pressed="false">Usuarios</button>
-        <button type="button" data-admin-tab="suggestions" aria-pressed="false">Sugerencias<span class="admin-badge" id="admin-sug-badge" hidden></span></button>
-        <button type="button" data-admin-tab="catalog" aria-pressed="false">Catálogo</button>
-      </nav>
-      <section class="admin-panel" data-admin-panel="overview">
-        <div class="admin-panel-heading"><div><h3>Actividad reciente</h3><p>Reproducciones, títulos populares y problemas técnicos de los últimos 30 días.</p></div><button class="secondary" id="refresh-activity" type="button" data-icon="refresh"><span>Actualizar</span></button></div>
-        <div id="admin-activity" aria-live="polite">Cargando actividad…</div>
-      </section>
-      <section class="admin-panel" data-admin-panel="users" hidden>
-        <div class="admin-panel-heading"><div><h3>Cuentas de acceso</h3><p>Crea usuarios con nombre y contraseña, sin correo electrónico.</p></div></div>
-        <div class="admin-user-create"><h4>Crear cuenta</h4><form id="new-user-form"><label>Nombre de usuario<input id="new-username" required minlength="3" maxlength="32" autocomplete="off" placeholder="Ejemplo: amigo1"></label><label>Contraseña temporal<input id="new-password" type="password" required minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></label><button class="primary" type="submit">Crear usuario</button></form><p class="admin-error" id="admin-error" role="alert"></p></div>
-        <div class="admin-user-list"><div class="admin-list-head"><h4 id="admin-users-title">Usuarios</h4><input type="search" id="admin-user-search" placeholder="Buscar usuario…" aria-label="Buscar usuario" autocomplete="off"></div><div id="admin-users"></div></div>
-      </section>
-      <section class="admin-panel" data-admin-panel="suggestions" hidden>
-        <div class="admin-panel-heading"><div><h3>Sugerencias de usuarios</h3><p>Revisa lo que quieren ver y marca lo que ya agregaste al catálogo.</p></div><button class="secondary" id="refresh-suggestions" type="button" data-icon="refresh"><span>Actualizar</span></button></div>
-        <div class="admin-filter-row" id="admin-sug-filters" role="tablist" aria-label="Filtrar sugerencias"></div><div id="admin-suggestions" aria-live="polite">Cargando sugerencias…</div>
-      </section>
-      <section class="admin-panel admin-catalog-panel" data-admin-panel="catalog" hidden>
-        <div class="admin-panel-heading"><div><h3>Biblioteca y contenido</h3><p>Sincroniza tu videoteca, completa fichas y publica el catálogo.</p></div></div>
-        <details class="admin-card" open><summary>Biblioteca · conexión y sincronización</summary><p class="admin-note">Conecta y sincroniza tus carpetas. Los usuarios solo ven el catálogo publicado.</p><div id="admin-drive-slot"></div></details>
-
-        <details class="admin-card"><summary>Metadatos de películas y series</summary><p class="admin-note">Completa fichas, fondos y nombres de episodios. Si falta una película, búscala por nombre o pega su enlace de TMDB.</p><div id="admin-metadata-slot"></div></details>
-        <details class="admin-card"><summary>Publicar catálogo</summary><p class="admin-note">Se publican títulos y enlaces, no los videos. Solo las cuentas autorizadas pueden consultar el catálogo.</p><div class="button-row"><button class="secondary" id="publish-scan" type="button">Publicar catálogo actual</button><button class="secondary" id="refresh-cloud" type="button">Actualizar catálogo</button></div><details class="admin-advanced"><summary>Avanzado · importar catálogo desde JSON</summary><label class="admin-import-label">Archivo JSON<input type="file" id="cloud-json" accept=".json,application/json"></label><p class="admin-note">Importar sustituye todo el catálogo compartido. Úsalo solo con una copia que conozcas.</p></details></details>
-        <p class="admin-error" id="admin-catalog-error" role="alert"></p>
-      </section>`;document.body.append(d);window.antooUI.hydrate(d);setupAdminNav(d);d.querySelector('.close').onclick=()=>d.close();d.querySelector('#new-user-form').onsubmit=async e=>{e.preventDefault();const er=$('admin-error');er.textContent='';try{await request('/api/admin/users',{method:'POST',body:{username:$('new-username').value.trim(),password:$('new-password').value}});e.target.reset();er.textContent='Usuario creado.';await listUsers();}catch(ex){er.textContent=ex.message;}};d.querySelector('#publish-scan').onclick=async()=>{const er=$('admin-catalog-error');er.textContent='';const local=typeof movies!=='undefined'?movies:[];const scanned=window.noctraScanLibrary||[];const source=scanned.length?[...scanned,...local]:[...local,...cloud];const seen=new Set();const all=[];for(const item of source){const id=String(item?.fileId||((typeof driveId==='function'&&item?.drive)?driveId(item.drive):'')||item?.id||'');if(!id||seen.has(id))continue;seen.add(id);all.push(item);}if(!all.length){er.textContent='Primero conecta Drive o importa un catálogo.';return;}if(!confirm('¿Publicar '+all.length+' entradas de catálogo compartido? Las cuentas podrán ver sus títulos.'))return;try{const r=await request('/api/admin/catalog',{method:'PUT',body:{movies:all}});await cloudApi.reloadCatalog();void window.noctraMetadataAdmin?.autoStart?.(cloudApi,request);er.textContent=r.count+' archivos publicados. ANTOO completará sus metadatos automáticamente.';}catch(ex){er.textContent=ex.message;}};d.querySelector('#refresh-cloud').onclick=()=>cloudApi.reloadCatalog().catch(e=>$('admin-catalog-error').textContent=e.message);d.querySelector('#cloud-json').onchange=async e=>{const er=$('admin-catalog-error');try{const f=e.target.files[0];if(!f)return;if(f.size>1000000)throw Error('El catálogo es demasiado grande.');const j=JSON.parse(await f.text());const a=Array.isArray(j)?j:j.movies;if(!Array.isArray(a))throw Error('JSON incorrecto.');if(!confirm('¿Sustituir el catálogo compartido por '+a.length+' películas?'))return;const r=await request('/api/admin/catalog',{method:'PUT',body:{movies:a}});await cloudApi.reloadCatalog();void window.noctraMetadataAdmin?.autoStart?.(cloudApi,request);er.textContent=r.count+' películas importadas. Se buscarán sus metadatos automáticamente.';}catch(ex){er.textContent=ex.message;}finally{e.target.value='';}};}
-    window.noctraDriveAdmin?.mount(d.querySelector('#admin-drive-slot'));
-    window.noctraMetadataAdmin?.mount(d.querySelector('#admin-metadata-slot'),cloudApi,request);
-    const localSettings=$('settings-dialog')?.querySelector('.settings-section:first-of-type');
-    const localSlot=d.querySelector('#admin-settings-slot');
-    if(localSettings&&localSlot){localSlot.append(localSettings);localSettings.hidden=false;}
-    d.showModal();await listUsers();d.querySelector('#refresh-activity').onclick=loadActivity;await loadActivity();void loadSuggestions();}
-  function setupAdminNav(d){
-    const tabs=[...d.querySelectorAll('[data-admin-tab]')],panels=[...d.querySelectorAll('[data-admin-panel]')];
-    for(const tab of tabs)tab.onclick=()=>{const key=tab.dataset.adminTab;for(const item of tabs)item.setAttribute('aria-pressed',String(item===tab));for(const panel of panels)panel.hidden=panel.dataset.adminPanel!==key;if(key==='suggestions')void loadSuggestions();if(key==='overview')void loadActivity();};
-    d.querySelector('#refresh-suggestions').onclick=loadSuggestions;d.querySelector('#admin-user-search').oninput=()=>renderUsers();
-  }
-  const mk=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
-  function fmtDate(ts){
-    const n=Number(ts);if(!n)return '';const d=new Date(n<1e12?n*1000:n);if(Number.isNaN(d.getTime()))return '';
-    const sec=(Date.now()-d.getTime())/1000;
-    if(sec<60)return 'hace un momento';if(sec<3600)return 'hace '+Math.floor(sec/60)+' min';if(sec<86400)return 'hace '+Math.floor(sec/3600)+' h';if(sec<604800)return 'hace '+Math.floor(sec/86400)+' d';
-    return d.toLocaleDateString('es-HN',{day:'numeric',month:'short',year:'numeric'});
-  }
-  const norm=t=>String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-  let sugRows=[],sugFilter='pending';
-  const sugLabel={pending:'Pendiente',added:'Agregada',declined:'Descartada'};
-  function setSugBadge(){
-    const n=sugRows.filter(x=>x.status==='pending').length;
-    const badge=$('admin-sug-badge');if(badge){badge.textContent=String(n);badge.hidden=!n;}
-    return n;
-  }
-  function inCatalog(title){const k=norm(title);if(!k)return null;return cloud.find(m=>norm(m.seriesTitle||m.seriesName||m.title)===k)||null;}
-  async function loadSuggestions(){
-    const box=$('admin-suggestions');if(!box)return;box.textContent='Cargando sugerencias…';
-    try{
-      const data=await request('/api/admin/suggestions');
-      sugRows=(data.suggestions||[]).slice().sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1)||Number(b.createdAt)-Number(a.createdAt));
-      renderSuggestions();
-    }catch(e){box.textContent='No se pudieron cargar las sugerencias: '+e.message;}
-  }
-  function renderSuggestions(){
-    const box=$('admin-suggestions'),bar=$('admin-sug-filters');if(!box||!bar)return;
-    const pending=setSugBadge();
-    const heading=box.closest('.admin-panel')?.querySelector('.admin-panel-heading p');
-    if(heading)heading.textContent=pending?pending+(pending===1?' sugerencia espera tu revisión.':' sugerencias esperan tu revisión.'):'Todo al día. No hay sugerencias pendientes.';
-    const counts={pending:0,added:0,declined:0,all:sugRows.length};sugRows.forEach(x=>{if(counts[x.status]!=null)counts[x.status]++;});
-    bar.replaceChildren(...[['pending','Pendientes'],['added','Agregadas'],['declined','Descartadas'],['all','Todas']].map(([k,l])=>{
-      const b=mk('button','admin-filter',l);b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(sugFilter===k));
-      b.append(mk('span','admin-filter-count',String(counts[k])));b.onclick=()=>{sugFilter=k;renderSuggestions();};return b;}));
-    const rows=sugRows.filter(x=>sugFilter==='all'||x.status===sugFilter);
-    box.replaceChildren();
-    if(!rows.length){const empty=mk('div','admin-empty');empty.append(mk('strong',null,sugFilter==='pending'?'No hay sugerencias pendientes':'Nada por aquí'),mk('span',null,sugFilter==='pending'?'Cuando alguien sugiera un título, aparecerá en esta lista.':'No hay sugerencias en este estado.'));box.append(empty);return;}
-    for(const item of rows){
-      const card=mk('article','admin-sug is-'+(item.status||'pending'));
-      const kind=mk('span','admin-sug-kind',item.type==='tv'?'Serie':'Película');
-      const head=mk('div','admin-sug-head');
-      head.append(mk('strong','admin-sug-title',item.title+(item.year?' ('+item.year+')':'')),mk('span','suggestion-status-tag is-'+(item.status||'pending'),sugLabel[item.status]||'Pendiente'));
-      const when=fmtDate(item.createdAt);
-      const meta=mk('div','admin-sug-meta');meta.append(kind,mk('span',null,'de '+item.username));if(when)meta.append(mk('span',null,when));
-      const body=mk('div','admin-sug-body');body.append(head,meta);
-      if(item.note)body.append(mk('p','admin-sug-note',item.note));
-      const have=item.status!=='added'?inCatalog(item.title):null;
-      if(have){body.append(mk('p','admin-sug-have','Ya hay un título parecido en el catálogo: '+(have.seriesTitle||have.title)));}
-      const actions=mk('div','admin-actions');
-      const update=async status=>{try{await request('/api/admin/suggestions/'+item.id,{method:'PATCH',body:{status}});item.status=status;renderSuggestions();}catch(e){box.textContent='No se pudo actualizar: '+e.message;}};
-      const btn=(label,cls,fn)=>{const b=mk('button',cls,label);b.type='button';b.onclick=fn;actions.append(b);return b;};
-      if(item.status!=='added')btn('Marcar agregada','is-main',()=>update('added'));
-      if(item.status!=='declined')btn('Descartar','',()=>update('declined'));
-      if(item.status!=='pending')btn('Volver a pendientes','',()=>update('pending'));
-      btn('Copiar título','',async e=>{try{await navigator.clipboard.writeText(item.title+(item.year?' '+item.year:''));e.target.textContent='Copiado';setTimeout(()=>{e.target.textContent='Copiar título';},1400);}catch{}});
-      card.append(body,actions);box.append(card);
-    }
-  }
-  async function loadActivity(){
-    const box=$('admin-activity');if(!box)return;if(!box.children.length)box.textContent='Cargando actividad…';
-    try{
-      const [data,usersData,sugData,health]=await Promise.all([
-        request('/api/admin/activity?days=30'),
-        request('/api/admin/users').catch(()=>null),
-        request('/api/admin/suggestions').catch(()=>null),
-        request('/api/admin/health').catch(()=>null)
-      ]);
-      if(sugData?.suggestions){sugRows=sugData.suggestions.slice().sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1)||Number(b.createdAt)-Number(a.createdAt));setSugBadge();}
-      const totals=Object.fromEntries((data.summary||[]).map(x=>[x.event_type,Number(x.total)||0]));
-      const films=cloud.filter(m=>!m.seriesName).length;
-      const series=new Set(cloud.filter(m=>m.seriesName).map(m=>m.seriesName)).size;
-      const active=usersData?.users?usersData.users.filter(u=>!u.disabled).length:null;
-      const pend=sugData?.suggestions?sugData.suggestions.filter(x=>x.status==='pending').length:null;
-      const cards=mk('div','admin-activity-cards');
-      const stat=(label,value,opts={})=>{const c=mk(opts.go?'button':'article','admin-stat'+(opts.hot?' is-hot':'')+(opts.bad?' is-bad':''));if(opts.go){c.type='button';c.onclick=()=>$('noctra-admin-dialog')?.querySelector('[data-admin-tab="'+opts.go+'"]')?.click();}c.append(mk('strong',null,String(value)),mk('span',null,label));return c;};
-      cards.append(stat('Películas',films),stat('Series',series));
-      if(active!=null)cards.append(stat('Usuarios activos',active,{go:'users'}));
-      if(pend!=null)cards.append(stat('Sugerencias pendientes',pend,{go:'suggestions',hot:pend>0}));
-      cards.append(stat('Reproducciones · 30 días',totals.play||0),stat('Finalizadas',totals.complete||0),stat('Errores',totals.error||0,{bad:(totals.error||0)>0}));
-      const list=(title,rows,empty,fmt)=>{
-        const sec=mk('section','admin-block');sec.append(mk('h4',null,title));
-        const ol=mk('ol','admin-rank');
-        for(const x of rows)ol.append(fmt(x));
-        if(!ol.children.length){const li=mk('li','admin-rank-empty',empty);ol.append(li);}
-        sec.append(ol);return sec;
-      };
-      const row=(main,meta)=>{const li=mk('li');li.append(mk('strong',null,main),mk('span',null,meta));return li;};
-      const grid=mk('div','admin-block-grid');
-      grid.append(
-        list('Más vistos',data.topTitles||[],'Aún no hay reproducciones registradas.',x=>row(x.title,x.plays+' reprod. · '+x.viewers+(Number(x.viewers)===1?' usuario':' usuarios'))),
-        list('Actividad por usuario',data.topUsers||[],'Aún no hay actividad de usuarios.',x=>row(x.username,x.plays+' reproducciones'))
-      );
-      const errs=list('Errores recientes',data.recentErrors||[],'No hay errores reportados en este periodo.',x=>row(x.title+' · '+x.errorCode,x.username+' · '+fmtDate(x.createdAt)));
-      box.replaceChildren(...(health?[systemHealthBlock(health)]:[]),cards,grid,errs);
-    }catch(e){box.textContent='No se pudo cargar la actividad: '+e.message;}
-  }
-  // Estado del sistema: acceso a Google Drive (único punto de falla del streaming) y copias de seguridad.
-  function systemHealthBlock(h){
-    const sec=mk('section','admin-block admin-health');sec.append(mk('h4',null,'Estado del sistema'));
-    const ol=mk('ul','admin-rank admin-health-list');
-    const row=(main,meta,bad)=>{const li=mk('li',bad?'is-bad':'');li.append(mk('strong',null,main),mk('span',null,meta));return li;};
-    const d=h.drive||{};
-    const gb=n=>(n/1073741824).toFixed(1)+' GB';
-    if(!d.configured&&d.ok!==null)ol.append(row('Google Drive','No configurado: la reproducción privada está desactivada.',true));
-    else if(d.ok===true)ol.append(row('Google Drive','Acceso correcto'+(d.limit?' · '+gb(d.usage)+' de '+gb(d.limit)+' usados':'')+(d.checkedAt?' · '+fmtDate(d.checkedAt):'')));
-    else if(d.ok===false)ol.append(row('Google Drive',(d.error||'Sin acceso')+' Renueva GOOGLE_REFRESH_TOKEN.',true));
-    else ol.append(row('Google Drive','Aún sin comprobar.'));
-    const b=h.backup||{};
-    if(!b.configured)ol.append(row('Copias de seguridad','Desactivadas: falta el bucket R2 «BACKUPS» (ver README).',true));
-    else if(b.last?.ok)ol.append(row('Copias de seguridad',b.last.key+' · '+b.last.rows+' filas · '+fmtDate(b.last.updatedAt)));
-    else ol.append(row('Copias de seguridad',b.last?.error||'Aún no se ha creado ninguna.',!!b.last));
-    ol.append(row('Alertas',h.alerts?'Activas (webhook configurado).':'Sin webhook: solo quedan en los registros de Cloudflare.'));
-    sec.append(ol);
-    const actions=mk('div','admin-actions');
-    const act=(label,fn)=>{const x=mk('button','secondary',label);x.type='button';x.onclick=async()=>{x.disabled=true;try{await fn();await loadActivity();}catch(e){x.textContent=e.message;}finally{x.disabled=false;}};actions.append(x);};
-    act('Comprobar Drive ahora',()=>request('/api/admin/health?refresh=1'));
-    if(b.configured)act('Crear copia ahora',()=>request('/api/admin/backup',{method:'POST'}));
-    sec.append(actions);
-    return sec;
-  }
-  let adminUsers=[];
-  async function listUsers(){
-    const box=$('admin-users');if(!box)return;box.textContent='Cargando…';
-    try{const data=await request('/api/admin/users');adminUsers=data.users||[];for(const u of adminUsers)setAvatar(u.username,u.avatarUrl||'');renderUsers();}
-    catch(e){box.textContent=e.message;}
-  }
-  function renderUsers(){
-    const box=$('admin-users');if(!box)return;
-    const q=norm($('admin-user-search')?.value||'');
-    const title=$('admin-users-title');if(title){const act=adminUsers.filter(u=>!u.disabled).length;title.textContent='Usuarios · '+adminUsers.length+' ('+act+' activos)';}
-    const list=adminUsers.filter(u=>!q||norm(u.username).includes(q)).sort((a,b)=>(a.role==='admin'?0:1)-(b.role==='admin'?0:1)||a.username.localeCompare(b.username,'es'));
-    box.replaceChildren();
-    if(!list.length){box.append(mk('div','admin-empty',adminUsers.length?'Ningún usuario coincide con la búsqueda.':'Aún no hay usuarios.'));return;}
-    const msg=t=>{$('admin-error').textContent=t;};
-    for(const u of list){
-      const row=mk('article','admin-user'+(u.disabled?' is-off':''));
-      const who=mk('div','admin-user-who');
-      const info=mk('div','admin-user-info');
-      const tags=mk('div','admin-user-tags');
-      if(u.role==='admin')tags.append(mk('span','admin-tag is-admin','Administrador'));
-      tags.append(mk('span','admin-tag '+(u.disabled?'is-off':'is-on'),u.disabled?'Desactivado':'Activo'));
-      if(me?.username===u.username)tags.append(mk('span','admin-tag','Tú'));
-      info.append(mk('strong',null,u.username),tags);
-      who.append(avatarNode(u.username),info);
-      const actions=mk('div','admin-actions');
-      const photo=mk('div','admin-photo');photo.hidden=true;
-      const input=document.createElement('input');input.type='url';input.placeholder='https://ejemplo.com/foto.jpg';input.value=avatarFor(u.username);input.setAttribute('aria-label','URL HTTPS de la foto de '+u.username);
-      const save=mk('button','is-main','Guardar');save.type='button';
-      save.onclick=async()=>{const v=input.value.trim();if(v&&!/^https:\/\//i.test(v)){msg('La imagen debe usar una URL HTTPS.');return;}save.disabled=true;try{await request('/api/admin/users/'+u.id,{method:'PATCH',body:{avatarUrl:v}});setAvatar(u.username,v);u.avatarUrl=v;msg('Foto guardada.');if(me?.username===u.username){me.avatarUrl=v;if(!cloudApi.profile)document.querySelector('.antoo-profile-trigger')?.replaceChildren(avatarNode(u.username));}renderUsers();}catch(e){msg('No se pudo guardar la foto: '+e.message);}finally{save.disabled=false;}};
-      photo.append(input,save);
-      const togglePhoto=mk('button',null,'Foto');togglePhoto.type='button';togglePhoto.onclick=()=>{photo.hidden=!photo.hidden;if(!photo.hidden)input.focus();};
-      actions.append(togglePhoto);
-      if(u.role!=='admin'){
-        const pass=mk('button',null,'Contraseña');pass.type='button';
-        pass.onclick=async()=>{const p=prompt('Nueva contraseña para '+u.username+' (8 caracteres mínimo):');if(p===null)return;try{await request('/api/admin/users/'+u.id,{method:'PATCH',body:{password:p}});msg('Contraseña de '+u.username+' actualizada. Sus sesiones anteriores se cerraron.');}catch(e){msg(e.message);}};
-        const block=mk('button',u.disabled?'is-main':'is-danger',u.disabled?'Reactivar':'Desactivar');block.type='button';
-        block.onclick=async()=>{if(!u.disabled&&!confirm('¿Desactivar a '+u.username+'? No podrá entrar hasta que lo reactives.'))return;try{await request('/api/admin/users/'+u.id,{method:'PATCH',body:{disabled:!u.disabled}});msg(u.username+(u.disabled?' reactivado.':' desactivado.'));await listUsers();}catch(e){msg(e.message);}};
-        const del=mk('button','is-danger','Eliminar');del.type='button';
-        del.onclick=async()=>{
-          const typed=prompt('Vas a eliminar la cuenta de «'+u.username+'» junto con su historial, progreso y sugerencias. Esta acción no se puede deshacer.\n\nPara confirmar, escribe su nombre de usuario:');
-          if(typed===null)return;
-          if(typed.trim().toLowerCase()!==u.username.toLowerCase()){msg('El nombre no coincide. No se eliminó nada.');return;}
-          del.disabled=true;
-          try{await request('/api/admin/users/'+u.id,{method:'DELETE'});msg('Usuario '+u.username+' eliminado.');await listUsers();void loadSuggestions();}
-          catch(e){del.disabled=false;msg(/404|405|not found|fetch|conexi/i.test(e.message)?'El servidor aún no admite eliminar usuarios. Publica la última versión del Worker.':e.message);}
-        };
-        actions.append(pass,block,del);
-      }
-      row.append(who,actions,photo);box.append(row);
-    }
-  }
   setupSuggestionUI();
   init();
 })();

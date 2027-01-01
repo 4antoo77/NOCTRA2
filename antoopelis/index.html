@@ -5,7 +5,7 @@
 <base href="/"/>
 <script src="/assets/url-clean.js"></script>
 <meta content="width=device-width, initial-scale=1, viewport-fit=cover" name="viewport"/>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://accounts.google.com; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://accounts.google.com; font-src 'self' data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https: blob: data:; frame-src https://accounts.google.com https://drive.google.com; object-src 'none'; base-uri 'self'; form-action 'self'"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https: blob: data:; frame-src https://drive.google.com; object-src 'none'; base-uri 'self'; form-action 'self'"/>
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/>
 <meta content="#0a090d" name="theme-color"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
@@ -30,8 +30,8 @@
 <link rel="preload" href="assets/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin/>
 <link rel="preload" href="assets/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin/>
 <link href="assets/fonts/fonts.css" rel="stylesheet"/>
-<link href="antoo-ui.css?v=8591f8bd" rel="stylesheet"/>
-<link href="antoo-admin.css?v=a7fa77b2" rel="stylesheet"/>
+<link href="antoo-ui.css?v=2ea3818c" rel="stylesheet"/>
+<link href="antoo-admin.css?v=c01c8455" rel="stylesheet"/>
 <link href="player-fullscreen.css?v=e54da837" rel="stylesheet"/>
 <link href="antoo-universal-player.css?v=3c0bd3f7" rel="stylesheet"/>
 </head>
@@ -134,28 +134,6 @@
     </section>
   </main>
 
-  <dialog id="editor">
-    <form id="movie-form">
-      <div class="dialog-top"><h2 id="edit-title">Añadir película</h2><button aria-label="Cerrar" class="close" type="button" data-icon="close"></button></div>
-      <label>Título<input maxlength="100" name="title" required/></label>
-      <div class="form-row">
-        <label>Género<select name="genre"><option>Acción</option><option>Ciencia ficción</option><option>Drama</option><option>Suspenso</option><option>Documental</option><option>Animación</option><option>Comedia</option><option>Terror</option><option>Otros</option></select></label>
-        <label>Año (opcional)<input inputmode="numeric" maxlength="4" name="year" pattern="[0-9]{4}" placeholder="2026"/></label>
-      </div>
-      <label>Sinopsis (opcional)<textarea maxlength="600" name="description" rows="3"></textarea></label>
-      <label>Portada (opcional)<input name="poster" placeholder="https://…/portada.jpg" type="url"/><small>Enlace HTTPS de la imagen. Sin portada se muestra el título.</small></label>
-      <label>Enlace del archivo en Google Drive<input name="drive" placeholder="https://drive.google.com/file/d/…/view" required type="url"/><small>El enlace de una película, no el de una carpeta. Los permisos del archivo no cambian.</small></label>
-      <details>
-        <summary>Añadir versiones de calidad (opcional)</summary>
-        <p class="hint">Solo versiones que ya existan: esta página no convierte archivos ni detecta su resolución.</p>
-        <div id="variants"></div>
-        <button class="secondary small" id="add-variant" type="button" data-icon="plus"><span>Añadir versión</span></button>
-      </details>
-      <p class="error" id="form-error" role="alert"></p>
-      <button class="primary full" type="submit">Guardar</button>
-    </form>
-  </dialog>
-
   <dialog id="suggestion-dialog">
     <form id="suggestion-form">
       <div class="dialog-top"><h2>Sugerir un título</h2><button class="close" id="suggest-close" type="button" aria-label="Cerrar" data-icon="close"></button></div>
@@ -186,19 +164,6 @@
     <button class="text-button" id="retry" type="button">Volver a cargar el reproductor</button>
   </dialog>
 
-  <dialog id="settings-dialog">
-    <div class="dialog-top"><h2>Copia del catálogo</h2><button aria-label="Cerrar" class="close" type="button" data-icon="close"></button></div>
-    <section class="settings-section">
-      <p>Las películas que añades a mano se guardan solo en este navegador. Exporta una copia para conservarlas.</p>
-      <div class="button-row">
-        <button class="secondary" id="export" type="button">Exportar catálogo</button>
-        <button class="secondary" id="import" type="button">Importar catálogo</button>
-        <input accept="application/json,.json" hidden id="import-file" type="file"/>
-      </div>
-      <small>Al importar se suman los títulos nuevos, sin repetir archivos.</small>
-    </section>
-  </dialog>
-
   <div id="toast" role="status"></div>
 
   <nav aria-label="Navegación móvil" class="noctra-mobile-nav">
@@ -212,14 +177,13 @@
 
 <script src="config.js" defer></script>
 <script src="player-fullscreen.js?v=e75b1ee9" defer></script>
-<script src="routes.js?v=bb88cb85" defer></script>
+<script src="routes.js?v=ba99b0c0" defer></script>
 <script src="avplayer-captions.js?v=1fcbba89" defer></script>
 <script src="avplayer-main.js?v=4b4eff54" defer></script>
-<script src="antoo-ui.js?v=11f20499" defer></script>
+<script src="antoo-ui.js?v=d6a341a2" defer></script>
 <script src="antoo-player-core.js?v=bc47cf9f" defer></script>
 <script src="antoo-universal-player.js?v=b818ea01" defer></script>
-<script src="auth.js?v=dcb9e9a7" defer></script>
-<script src="metadata-admin.js?v=1f590705" defer></script>
+<script src="auth.js?v=a21e78f6" defer></script>
 <script src="device-navigation.js?v=1b6f76ea" defer></script>
 <script src="hbo-ui.js?v=f881f8e3" defer></script>
 <script src="assets/sw-register.js" defer></script>

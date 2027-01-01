@@ -13,10 +13,10 @@ workers_dev = true
 [vars]
 PAGES_ORIGIN = "https://antooserver.win"
 
-# Cada 5 min: metadatos de TMDB, limpieza y comprobación horaria de Google Drive.
-# Cada día a las 07:00 UTC: copia de seguridad de D1 en R2 (si existe el bucket BACKUPS).
+# Cada 5 min, por turnos: fichas de TMDB, limpieza, comprobación horaria de Google Drive, copia de
+# seguridad diaria (desde las 07:00 UTC) y, si se enciende en el panel, actualización del catálogo.
 [triggers]
-crons = ["*/5 * * * *", "0 7 * * *"]
+crons = ["*/5 * * * *"]
 
 # Registros y trazas en el panel de Cloudflare (Workers → Observability).
 [observability]

@@ -161,6 +161,9 @@ test('copias de seguridad: guardan tablas en R2, rotan a 30 y registran el resul
   const report = await (await healthReport(DB, env)).json();
   assert.equal(report.backup.last.ok, true);
   await assert.rejects(runBackup(DB, { ...env, BACKUPS: undefined }), /BACKUPS/);
+  const failed = await (await healthReport(DB, env)).json();
+  assert.equal(failed.backup.last.ok, false);
+  assert.ok(failed.backup.okAt > 0, 'sigue diciendo cuándo fue la última copia buena');
 });
 
 test('salud de Drive: avisa solo cuando cambia el estado', async () => {
@@ -232,6 +235,9 @@ test('restaurar: una copia de seguridad se convierte en SQL que reconstruye la b
       "INSERT INTO title_suggestions(user_id,title,media_type,created_at,updated_at) VALUES(1,'Alien','movie',1,1)"
     )
     .run();
+  DB.sqlite.exec(
+    "INSERT INTO catalog_hidden VALUES('movie:AAAAAAAAAAAA',1);INSERT INTO drive_files VALUES('AAAAAAAAAAAA','archivo.mkv');"
+  );
   const info = await runBackup(DB, env);
   const sql = await backupToSql(JSON.parse(env.BACKUPS.objects.get(info.key)));
 
@@ -244,6 +250,11 @@ test('restaurar: una copia de seguridad se convierte en SQL que reconstruye la b
   assert.deepEqual(names, ['admin', "o'brien"]);
   assert.equal(fresh.sqlite.prepare('SELECT title FROM catalog').get().title, "Título con 'comillas'");
   assert.equal(fresh.sqlite.prepare('SELECT title FROM title_suggestions').get().title, 'Alien');
+  assert.equal(
+    fresh.sqlite.prepare('SELECT item_key FROM catalog_hidden').get().item_key,
+    'movie:AAAAAAAAAAAA'
+  );
+  assert.equal(fresh.sqlite.prepare('SELECT name FROM drive_files').get().name, 'archivo.mkv');
   fresh.sqlite.exec(sql); // idempotente
   assert.equal(fresh.sqlite.prepare('SELECT COUNT(*) AS n FROM users').get().n, 2);
   await assert.rejects(backupToSql({ nope: 1 }), /copia de seguridad/);

@@ -2,9 +2,7 @@
 /* ANTOO · Catálogo: secciones, búsqueda, filtros, portada del inicio y ficha de cada película.
  * Es un guion clásico: sus funciones y variables son globales y las usan drive.js, ux.js y routes.js. */
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const KEY='noctra.catalog.v1';
-let movies=[],page='home',editing=null,active=null,storageOK=true;
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+let page='home';
 function driveId(s){try{const u=new URL(s);if(u.protocol!=='https:'||u.hostname!=='drive.google.com')return null;const id=u.pathname.match(/^\/file\/d\/([\w-]+)(?:\/|$)/)?.[1]||(u.pathname==='/open'?u.searchParams.get('id'):null);return id&&/^[\w-]{10,}$/.test(id)?id:null;}catch{return null;}}
 // Búsqueda: ignora tildes y mayúsculas; cada palabra debe aparecer en el título, género, año o (si tiene 4+ letras) la sinopsis.
 function searchNorm(s){return String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');}
@@ -24,9 +22,6 @@ function matchesWords(m,words){
 window.antooMatch=(m,term)=>matchesWords(m,searchWords(term));
 function posterURL(s){if(!s)return '';try{const u=new URL(s);if(u.protocol!=='https:')return '';if(u.hostname==='image.tmdb.org'){const p=u.pathname.split('/');if(p[1]==='t'&&p[2]==='p'&&['w','h'].includes(p[3]?.[0])&&Number.isFinite(Number(p[3].slice(1))))p[3]='w780';u.pathname=p.join('/');}return u.href;}catch{return '';}}
 window.antooPosterHD=posterURL;
-function validMovie(m){return m&&typeof m.id==='string'&&typeof m.title==='string'&&m.title.trim()&&m.title.length<=100&&driveId(m.drive)&&Array.isArray(m.variants)&&m.variants.length<=8&&m.variants.every(v=>v&&typeof v.label==='string'&&v.label.length<=40&&driveId(v.url));}
-try{const data=JSON.parse(localStorage.getItem(KEY)||'[]');if(!Array.isArray(data)||!data.every(validMovie))throw Error('catalog');movies=data;}catch{storageOK=false;setTimeout(()=>toast('No se pudo leer el catálogo guardado en este navegador'),100);}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(movies));storageOK=true;return true;}catch{toast('El navegador no permite guardar. Exporta una copia del catálogo');return false;}}
 // En la capa superior del navegador, para que se lea también con una ficha abierta.
 function toast(s){
  const box=$('#toast');
@@ -42,14 +37,8 @@ $$('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 /* ───────── Fichas ─────────
  * Una ficha es una película {movie} o una serie entera {series:[episodios], name}. */
 
-// Todo lo que se puede ver: lo publicado y, para quien administra, lo añadido a mano y lo leído de Drive.
-function catalogItems(){
- const admin=window.noctraCloud?.user?.role==='admin',seen=new Set();
- return [...(window.noctraCloud?.movies||[]),...(admin?window.noctraScanLibrary||[]:[]),...(admin?movies:[])].filter(m=>{
-  const key=m.fileId||driveId(m.drive)||m.id;
-  return m.title&&!seen.has(key)&&seen.add(key);
- });
-}
+// Todo lo que se puede ver, tal como lo manda el servidor.
+const catalogItems=()=>(window.noctraCloud?.movies||[]).filter(m=>m.title);
 function catalogEntries(){
  const list=[],groups=new Map();
  for(const m of catalogItems()){
@@ -213,7 +202,7 @@ function emptyState(reason,term){
   list:['bookmark','Tu lista está vacía','Pulsa Mi lista en una película o serie para guardarla aquí',home],
   search:['search','Sin resultados para «'+term+'»','Revisa cómo está escrito o prueba con un género o un año',['Borrar la búsqueda',()=>{setSearch('');$('#search').focus();}]],
   filters:['film','No hay títulos con estos filtros','Prueba con otro género u otro año',['Quitar filtros',()=>setFilter({genre:'Todas',year:''})]],
-  catalog:['film','Todavía no hay títulos','Aparecerán aquí en cuanto se publiquen',null]
+  catalog:['film','Todavía no hay títulos','Aparecerán aquí en cuanto se añadan',null]
  }[reason];
  const box=$('#empty'),button=box.querySelector('.ux-empty-action'),picture=box.querySelector('.empty-symbol');
  picture.dataset.kind=symbol;picture.innerHTML=window.antooUI.icon(symbol);
@@ -334,7 +323,7 @@ const noctraSpotlight=(()=>{
   play.hidden=info.hidden=!eligible.length;
   if(!eligible.length){
    chosen=[];picture.hidden=true;title.textContent='ANTOO';meta.replaceChildren();
-   copy.hidden=false;copy.textContent='Las películas aparecerán aquí en cuanto se publiquen';
+   copy.hidden=false;copy.textContent='Las películas aparecerán aquí en cuanto se añadan';
    hero.dispatchEvent(new CustomEvent('antoo:spotlight',{detail:{index:0,total:0,movie:null}}));
    return;
   }
@@ -368,26 +357,19 @@ window.antooSpotlight=noctraSpotlight;
 /* ───────── Ficha de una película ───────── */
 function openDetail(m){
  if(!m)return;
- active=m;
  window.antooRoutes?.detail?.(m);
  $('#detail-content').replaceChildren(titlePage(m));
  if(!$('#details').open)dialog('#details');
  $('#play-movie').focus({preventScroll:true});
  $('#details').scrollTop=0;
 }
-function toggleSaved(m){
- if(m.cloud)return window.noctraCloud.saveFavorite(m);
- m.saved=!m.saved;
- if(m.connected)window.noctraSaveScanned?.();else persist();
- render();
-}
 function titlePage(m){
  const {el,icon,facts,length,timeLeft,toggle,page:build}=window.antooUI,cloud=window.noctraCloud;
- const entry=window.noctraWatchState?.entry?.(m),admin=cloud?.user?.role==='admin';
+ const entry=window.noctraWatchState?.entry?.(m);
  const start=options=>{
   window.noctraPlayerFullscreen?.setReturnInfo?.(()=>openDetail(m));
   $('#details').close();
-  if(m.cloud)void cloud.play(m,options);else playMovie(m);
+  void cloud.play(m,options);
  };
  const button=(id,cls,name,text,onclick)=>el('button',{id,class:cls,type:'button',html:icon(name)+'<span>'+text+'</span>',onclick});
  const related=(cloud?.related?.(m)||[]).slice(0,24),parts=related.filter(x=>x.isPart),alike=related.filter(x=>!x.isPart);
@@ -404,69 +386,18 @@ function titlePage(m){
    el('div',{class:'button-row'},
     button('play-movie','primary','play',entry?'Reanudar':'Reproducir',()=>start(entry?{resumeAt:entry.position}:{})),
     entry&&button('restart-movie','secondary','restart','Desde el inicio',()=>start({fromStart:true})),
-    toggle({id:'save-movie',name:'Mi lista',read:()=>m.saved,change:()=>toggleSaved(m),
+    toggle({id:'save-movie',name:'Mi lista',read:()=>m.saved,change:()=>cloud.saveFavorite(m),
      off:{icon:'plus',text:'Mi lista',hint:'Añadir a Mi lista'},on:{icon:'check',text:'En mi lista',hint:'Quitar de Mi lista'}}),
-    m.cloud&&cloud?.setWatched&&toggle({id:'seen-movie',name:'Visto',read:()=>cloud.isWatched(m),change:value=>cloud.setWatched(m,value),
+    cloud?.setWatched&&toggle({id:'seen-movie',name:'Visto',read:()=>cloud.isWatched(m),change:value=>cloud.setWatched(m,value),
      off:{icon:'eye',text:'Marcar visto',hint:'Marcar como visto'},on:{icon:'check',text:'Visto',hint:'Marcar como pendiente'}}))
   ],
   body:[
    el('section',{class:'detail-recommendations',id:'detail-recommendations','aria-label':'Títulos relacionados',hidden:!related.length},
     parts.length>0&&shelf('Otras partes y versiones',parts),
-    alike.length>0&&shelf('Más como esta',alike)),
-   m.connected&&!m.cloud&&el('p',{class:'hint',text:[m.path,m.height&&m.height+'p',(Number(m.size||0)/1e9).toFixed(2)+' GB'].filter(Boolean).join(' · ')}),
-   admin&&!m.cloud&&!m.connected&&el('div',{class:'detail-bottom'},
-    button('edit-movie','text-button','edit','Editar',()=>{$('#details').close();openEditor(m);}),
-    button('delete-movie','text-button danger','trash','Eliminar de mi catálogo',()=>{
-     if(!confirm('¿Eliminar esta película de tu catálogo? El archivo de Drive no se modifica.'))return;
-     movies=movies.filter(x=>x.id!==m.id);persist();$('#details').close();render();toast('Película eliminada del catálogo');
-    }))
+    alike.length>0&&shelf('Más como esta',alike))
   ]
  });
 }
-function playMovie(m){
- const id=m.fileId||driveId(m.drive),cloud=window.noctraCloud?.movies?.find(x=>x.fileId===id);
- if(cloud)return window.noctraCloud.play({...cloud,variants:Array.isArray(m.variants)?m.variants:[]});
- toast('Publica primero esta película en Administrar');
-}
-
-/* ───────── Películas añadidas a mano (solo administración) ───────── */
-function openEditor(m=null){
- if(window.noctraCloud?.user?.role!=='admin')return;
- editing=m?.id||null;
- $('#movie-form').reset();$('#variants').replaceChildren();$('#form-error').textContent='';
- $('#edit-title').textContent=m?'Editar película':'Añadir película';
- if(m){
-  for(const key of ['title','genre','year','description','poster','drive'])$('#movie-form').elements[key].value=m[key]||'';
-  (m.variants||[]).forEach(v=>addVariant(v));
- }
- dialog('#editor');
-}
-$$('[data-add]').forEach(b=>b.onclick=()=>openEditor());
-function addVariant(v={label:'1080p',url:''}){
- if($('#variants').children.length>=8)return;
- const row=document.createElement('div');row.className='variant';
- row.innerHTML=`<select aria-label="Calidad">${['360p','480p','720p','1080p','1440p','2160p','Original'].map(q=>`<option ${q===v.label?'selected':''}>${q}</option>`).join('')}</select><input type="url" placeholder="Enlace de esta versión en Drive" aria-label="Enlace de la versión" required value="${esc(v.url)}"><button type="button" class="secondary hbo-round" aria-label="Eliminar versión">${window.antooUI.icon('trash')}</button>`;
- row.querySelector('button').onclick=()=>row.remove();
- $('#variants').append(row);
-}
-$('#add-variant').onclick=()=>addVariant();
-$('#movie-form').onsubmit=e=>{
- e.preventDefault();
- const f=e.target.elements,drive=f.drive.value.trim(),fail=text=>{$('#form-error').textContent=text;};
- const variants=[...$('#variants').children].map(r=>({label:r.querySelector('select').value,url:r.querySelector('input').value.trim()}));
- if(!driveId(drive)||variants.some(v=>!driveId(v.url)))return fail('Usa enlaces de archivos: drive.google.com/file/d/…/view. Los de carpetas no sirven.');
- if(f.poster.value&&!posterURL(f.poster.value))return fail('La portada debe usar una dirección HTTPS.');
- const existing=movies.find(m=>m.id===editing);
- if(movies.some(m=>m.id!==editing&&driveId(m.drive)===driveId(drive)))return fail('Esa película ya está en tu catálogo. Puedes editarla desde su ficha.');
- const m={id:editing||crypto.randomUUID(),title:f.title.value.trim(),genre:f.genre.value,year:f.year.value,description:f.description.value.trim(),poster:posterURL(f.poster.value),drive,variants,saved:existing?.saved||false,added:existing?.added||Date.now()};
- if(!m.title)return;
- if(editing)movies=movies.map(x=>x.id===editing?m:x);else movies.push(m);
- const ok=persist();$('#editor').close();render();
- if(ok)toast('Película guardada');
-};
-$('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,movies},null,2)],{type:'application/json'}));a.download='noctra-catalogo.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('Copia del catálogo exportada');};
-$('#import').onclick=()=>$('#import-file').click();
-$('#import-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>5e6)throw Error();const d=JSON.parse(await f.text());if(d.version!==1||!Array.isArray(d.movies)||d.movies.length>2000||!d.movies.every(validMovie))throw Error();let n=0;for(const m of d.movies){if(!movies.some(x=>driveId(x.drive)===driveId(m.drive))){movies.push({...m,id:crypto.randomUUID(),poster:posterURL(m.poster)});n++;}}const ok=persist();render();if(ok)toast(window.antooUI.plural(n,'película importada','películas importadas'));}catch{toast('Archivo no válido. Elige una copia JSON exportada por ANTOO');}finally{e.target.value='';}};
 
 document.body.classList.toggle('antoo-home-page',page==='home');
 render();

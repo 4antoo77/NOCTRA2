@@ -4,7 +4,8 @@
 // Usa INSERT OR REPLACE: no borra nada, solo recupera o actualiza filas.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { metadataTable } from '../backend/src/lib/catalog.js';
+import { ensureHiddenTable, metadataTable } from '../backend/src/lib/catalog.js';
+import { ensureDriveFilesTable } from '../backend/src/lib/library.js';
 import { episodeTable } from '../backend/src/lib/metadata.js';
 import { ensureSuggestionTable } from '../backend/src/lib/suggestions.js';
 import { ensureWatchTables } from '../backend/src/lib/watch.js';
@@ -14,6 +15,8 @@ import { ensureProfileTables } from '../backend/src/lib/profiles.js';
 const ORDER = [
   'users',
   'catalog',
+  'catalog_hidden',
+  'drive_files',
   'metadata_match',
   'episode_metadata',
   'title_suggestions',
@@ -50,6 +53,8 @@ async function lazySchemas() {
     batch: async list => list.forEach(s => sqls.push(s.sql))
   };
   await metadataTable(rec);
+  await ensureHiddenTable(rec);
+  await ensureDriveFilesTable(rec);
   await episodeTable(rec);
   await ensureSuggestionTable(rec);
   await ensureWatchTables(rec);
