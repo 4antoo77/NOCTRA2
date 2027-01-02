@@ -85,51 +85,40 @@ export async function tmdbGet(env, endpoint, params = {}) {
   if (!response.ok) return fail('TMDB no respondió correctamente (' + response.status + ').', 502);
   return response.json();
 }
+const searchResult = (x, type) => ({
+  id: x.id,
+  title: (type === 'tv' ? x.name : x.title) || '',
+  year: ((type === 'tv' ? x.first_air_date : x.release_date) || '').slice(0, 4),
+  description: x.overview || '',
+  poster: safeTmdbImage(x.poster_path),
+  rating: Math.round((Number(x.vote_average) || 0) * 10) / 10,
+  type
+});
 export async function searchMetadata(req, env) {
   const url = new URL(req.url),
     raw = (url.searchParams.get('q') || '').trim(),
     type = url.searchParams.get('type') === 'tv' ? 'tv' : 'movie';
-  if (raw.length < 2 || raw.length > 180) return fail('Escribe un título o pega un enlace de TMDB.', 400);
-  const direct =
-    /^(?:https?:\/\/(?:www\.)?themoviedb\.org\/(?:es(?:-[A-Z]{2})?\/)?(?:movie|tv)\/)?(\d{1,12})(?:[-/?#].*)?$/i.exec(
-      raw
-    );
-  if (direct) {
-    const id = Number(direct[1]);
-    if (!Number.isSafeInteger(id) || id <= 0) return fail('ID incorrecto.', 400);
-    const info = await tmdbGet(env, type + '/' + id);
-    if (info instanceof Response) return info;
-    return json({
-      results: [
-        {
-          id: info.id,
-          title: (type === 'tv' ? info.name : info.title) || '',
-          year: ((type === 'tv' ? info.first_air_date : info.release_date) || '').slice(0, 4),
-          description: info.overview || '',
-          poster: safeTmdbImage(info.poster_path),
-          rating: Math.round((Number(info.vote_average) || 0) * 10) / 10,
-          type
-        }
-      ]
-    });
-  }
+  if (!raw || raw.length > 180) return fail('Escribe un título o pega un enlace de TMDB.', 400);
+  // Un enlace va directo a su ficha. Un número puede ser un ID de TMDB, pero también un título: «300», «1917».
+  const link =
+      /^https?:\/\/(?:www\.)?themoviedb\.org\/(?:es(?:-[A-Z]{2})?\/)?(?:movie|tv)\/(\d{1,12})(?:[-/?#].*)?$/i.exec(
+        raw
+      )?.[1],
+    id = link || (/^\d{1,12}$/.test(raw) && raw),
+    byId = id && (await tmdbGet(env, type + '/' + Number(id)));
+  if (link) return byId instanceof Response ? byId : json({ results: [searchResult(byId, type)] });
   // Misma detección que el barrido automático: nombre limpio, varias consultas y puntuación difusa.
   const parsed = parseMediaName(raw, { series: type === 'tv' });
   const found = await tmdbCandidates(env, type, parsed, { exhaustive: true });
   if (found instanceof Response) return found;
-  return json({
-    parsed: { name: parsed.name, year: parsed.year },
-    results: found.ranked.slice(0, 24).map(c => ({
-      id: c.id,
-      title: (type === 'tv' ? c.item.name : c.item.title) || '',
-      year: c.release,
-      description: c.item.overview || '',
-      poster: safeTmdbImage(c.item.poster_path),
-      rating: Math.round((Number(c.item.vote_average) || 0) * 10) / 10,
-      type,
-      match: Math.round(Math.min(1, Math.max(0, c.sim)) * 100)
-    }))
-  });
+  const results = found.ranked.slice(0, 24).map(c => ({
+    ...searchResult(c.item, type),
+    match: Math.round(Math.min(1, Math.max(0, c.sim)) * 100)
+  }));
+  // El panel enseña doce.
+  if (byId && !(byId instanceof Response) && !results.some(r => r.id === byId.id))
+    results.splice(11, 0, searchResult(byId, type));
+  return json({ parsed: { name: parsed.name, year: parsed.year }, results });
 }
 export async function metadataDetails(req, env) {
   const url = new URL(req.url),

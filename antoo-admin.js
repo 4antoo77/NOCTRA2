@@ -339,7 +339,7 @@
       poster(match.poster, item.type), el('strong', { text: match.title }), el('small', { text: match.year || 'Sin año' }))));
       const search = async () => {
         const text = input.value.trim();
-        if (text.length < 2) { note.textContent = 'Escribe al menos dos letras'; return; }
+        if (!text) { note.textContent = 'Escribe un título'; return; }
         note.textContent = 'Buscando…';
         const { results } = await request('/api/admin/metadata/search?type=' + item.type + '&q=' + encodeURIComponent(text));
         show(results.slice(0, 12));
@@ -792,6 +792,7 @@
   }
   // Cerrar el panel también retira su paso del historial: hay que esperar a eso antes de ir a otra página.
   function leaveTo(run) {
+    for (const node of document.querySelectorAll('.admin-sheet[open]')) node.close();
     if (!history.state?.admin) { panel.close(); return run(); }
     window.addEventListener('popstate', () => setTimeout(run), { once: true });
     panel.close();

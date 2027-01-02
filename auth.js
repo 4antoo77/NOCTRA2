@@ -628,7 +628,7 @@
       script('profiles.js?v=5bb52d7b'),()=>window.noctraProfiles.init(cloudApi),
       script('app.js?v=82c7bd28'),script('drive.js?v=b50b7434'),script('watch-state.js?v=09a3adb9'),script('ux.js?v=864b418d')
     ];
-    if(me.role==='admin')steps.push(script('antoo-admin.js?v=1f7b1cd3'));
+    if(me.role==='admin')steps.push(script('antoo-admin.js?v=e1c92186'));
     for(const step of steps)await step();
     loaded=true;userbar();
     catalogSkeleton(true);

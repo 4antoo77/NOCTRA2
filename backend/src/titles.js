@@ -71,7 +71,8 @@ export function normTitle(s) {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
   let words = t.split(' ').filter(Boolean);
-  while (words.length > 1 && ARTICLES.has(words[0])) words.shift();
+  // «L J» o «La 2» no se quedan en una sola letra.
+  while (ARTICLES.has(words[0]) && words.slice(1).join('').length > 1) words.shift();
   words = words.map((w, i) => (i > 0 && ROMAN[w]) || w);
   // "y"/"and"/"et" no deben separar títulos iguales ("Tom y Jerry" == "Tom and Jerry").
   words = words.map(w => (w === 'y' || w === 'et' || w === 'e' ? 'and' : w));
@@ -256,7 +257,8 @@ export function parseMediaName(raw, opts = {}) {
   const add = (q, weight, extra = {}) => {
     q = String(q || '').trim();
     const n = normTitle(q);
-    if (n.length < 2 || seen.has(n)) return;
+    // El nombre se busca siempre, aunque sea «X» o esté en otro alfabeto; una variante tan corta solo traería ruido.
+    if ((n.length < 2 && queries.length) || seen.has(n)) return;
     seen.add(n);
     queries.push({ q, norm: n, weight, ...extra });
   };
@@ -354,8 +356,7 @@ export function rankCandidates(parsed, type, pool) {
   for (const entry of pool) {
     const x = entry.item;
     if (!x || x.adult || !Number.isSafeInteger(Number(x.id))) continue;
-    const names = [...new Set((entry.names || []).map(normTitle).filter(n => n.length >= 2))];
-    if (!names.length) continue;
+    const names = [...new Set((entry.names || []).map(normTitle).filter(Boolean))];
     const release = releaseYear(x, type);
     const wanted = Number(parsed.year) || 0;
     let sim = 0,
@@ -401,6 +402,8 @@ export function rankCandidates(parsed, type, pool) {
  */
 export function decideMatch(parsed, ranked, opts = {}) {
   if (!ranked.length) return { match: null };
+  // «X» o «9» sin año coinciden con demasiadas películas.
+  if (!parsed.year && normTitle(parsed.name).length < 2) return { match: null };
   const best = ranked[0];
   const second = ranked[1];
   const yearKnown = Boolean(parsed.year) && Boolean(best.release);

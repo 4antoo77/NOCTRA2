@@ -121,6 +121,32 @@ test('un número en el título no se toma por año ("Blade Runner 2049", "Wonder
   assert.equal(decide('Wonder Woman 1984.mkv', ww).decision.match?.id, 464052);
 });
 
+test('cualquier nombre se puede buscar: una letra, una cifra u otro alfabeto', () => {
+  for (const name of ['X', 'L J', 'L.J.mkv', 'A B C', '9', '8½', 'La 2', 'Ñ', '¿?', 'Мастер', '千と千尋'])
+    assert.ok(parse(name).queries[0]?.q, name);
+  assert.equal(parse('X (2022) 1080p.mkv').queries[0].q, 'X');
+  assert.deepEqual(
+    parse('M - El vampiro').queries.map(q => q.q),
+    ['M - El vampiro', 'El vampiro']
+  );
+});
+
+test('un título de una letra sale en la lista, pero sin su año no se elige solo', () => {
+  const pool = [
+    movie(1, 'X', 'X', '2022-03-17', 3000),
+    movie(2, 'X', 'X', '2011-11-11', 20),
+    movie(3, '千と千尋', '千と千尋', '2001-07-20', 900)
+  ];
+  const alone = decide('X', pool);
+  assert.deepEqual(
+    alone.ranked.map(c => c.id),
+    [1, 2, 3]
+  );
+  assert.equal(alone.decision.match, null);
+  assert.equal(decide('X (2022)', pool).decision.match?.id, 1);
+  assert.equal(decide('L J', [movie(4, 'J', 'J', '2012-01-01', 3000)]).decision.match, null);
+});
+
 test('series: carpeta con año y temporada se resuelve por nombre', () => {
   const tv = [
     {
@@ -147,8 +173,49 @@ test('series: carpeta con año y temporada se resuelve por nombre', () => {
   assert.equal(decide('Breaking Bad (2008) Temporada 1-5 Completa', tv, 'tv').decision.match?.id, 1396);
 });
 
-// ---- Barrido completo con TMDB simulado ----
+// ---- Búsqueda a mano y barrido completo con TMDB simulado ----
 import { metadataSweep, metadataReviewList } from '../backend/src/index.js';
+import { searchMetadata } from '../backend/src/lib/metadata.js';
+import { createTmdb } from './helpers/tmdb.mjs';
+
+test('buscar una ficha a mano admite cualquier texto, números y enlaces', async () => {
+  const original = globalThis.fetch;
+  const tmdb = createTmdb([
+    { id: 300, type: 'movie', title: 'Un sueño raro', year: '2006' },
+    { id: 1271, type: 'movie', title: '300', year: '2007' },
+    { id: 9, type: 'movie', title: 'Domingo en agosto', year: '2004' },
+    { id: 12244, type: 'movie', title: '9', year: '2009' },
+    { id: 760104, type: 'movie', title: 'X', year: '2022' },
+    { id: 9, type: 'tv', title: 'Otra serie', year: '2001' },
+    { id: 75219, type: 'tv', title: '9-1-1', year: '2018' }
+  ]);
+  globalThis.fetch = input => tmdb.fetch(input);
+  const search = async (q, type = 'movie') => {
+    const response = await searchMetadata(
+      new Request('https://api.test/?type=' + type + '&q=' + encodeURIComponent(q)),
+      { TMDB_READ_ACCESS_TOKEN: 'x' }
+    );
+    return [response.status, (await response.json()).results?.map(r => r.title)];
+  };
+  try {
+    // Esto daba error en vez de «sin resultados».
+    for (const nothing of ['L J', '¿?', 'Мастер', '8½']) assert.deepEqual(await search(nothing), [200, []]);
+    assert.deepEqual(await search('X'), [200, ['X']]);
+    // Un número es antes un título que un ID de TMDB, pero se ofrecen los dos.
+    assert.deepEqual(await search('300'), [200, ['300', 'Un sueño raro']]);
+    assert.deepEqual(await search('9'), [200, ['9', 'Domingo en agosto']]);
+    assert.deepEqual(await search('12244'), [200, ['9']]);
+    assert.deepEqual(await search('9-1-1', 'tv'), [200, ['9-1-1']]);
+    assert.deepEqual(await search('https://www.themoviedb.org/movie/300-un-sueno-raro?language=es'), [
+      200,
+      ['Un sueño raro']
+    ]);
+    assert.equal((await search('https://www.themoviedb.org/movie/77'))[0], 502);
+    assert.equal((await search('  '))[0], 400);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 function fakeDb(catalog) {
   const saved = new Map(); // item_key -> row
@@ -291,11 +358,14 @@ test('metadataSweep aplica coincidencias y deja sugerencias para los dudosos', a
         title: 'Vacaciones de verano 2019',
         year: '',
         path: 'Peliculas'
-      }
+      },
+      { fileId: 'FILE_LETTER_0001', seriesName: '', title: 'L J', year: '', path: 'Peliculas' }
     ]);
     const out = await metadataSweep(db, { TMDB_READ_ACCESS_TOKEN: 'x' }, 6);
     assert.equal(out.matched, 2);
-    assert.equal(out.needsReview, 2);
+    assert.equal(out.needsReview, 3);
+    assert.equal(out.errors, 0);
+    assert.equal(db.saved.get('movie:FILE_LETTER_0001').status, 'review');
     assert.equal(db.saved.get('movie:FILE_MATRIX_0001').status, 'auto');
     assert.equal(db.saved.get('movie:FILE_MATRIX_0001').tmdb_id, 603);
     assert.equal(db.saved.get('tv:breaking bad (2008) temporada 1-5 completa').tmdb_id, 1396);
@@ -307,7 +377,7 @@ test('metadataSweep aplica coincidencias y deja sugerencias para los dudosos', a
       .sort();
     assert.deepEqual(sugg, [10, 11]);
     const queue = await (await metadataReviewList(db)).json();
-    assert.equal(queue.items.length, 2);
+    assert.equal(queue.items.length, 3);
     assert.ok(queue.items.find(i => i.name === 'Dune').suggestions.length === 2);
   } finally {
     restore();

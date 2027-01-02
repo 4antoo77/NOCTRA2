@@ -288,7 +288,7 @@ function normTitle(s) {
   let t = String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   t = t.replace(/&/g, " and ").replace(/['’`´]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
   let words = t.split(" ").filter(Boolean);
-  while (words.length > 1 && ARTICLES.has(words[0])) words.shift();
+  while (ARTICLES.has(words[0]) && words.slice(1).join("").length > 1) words.shift();
   words = words.map((w, i) => i > 0 && ROMAN[w] || w);
   words = words.map((w) => w === "y" || w === "et" || w === "e" ? "and" : w);
   return words.join(" ");
@@ -401,7 +401,7 @@ function parseMediaName(raw, opts = {}) {
   const add = (q, weight, extra = {}) => {
     q = String(q || "").trim();
     const n = normTitle(q);
-    if (n.length < 2 || seen.has(n)) return;
+    if (n.length < 2 && queries.length || seen.has(n)) return;
     seen.add(n);
     queries.push({ q, norm: n, weight, ...extra });
   };
@@ -474,8 +474,7 @@ function rankCandidates(parsed, type, pool) {
   for (const entry of pool) {
     const x = entry.item;
     if (!x || x.adult || !Number.isSafeInteger(Number(x.id))) continue;
-    const names = [...new Set((entry.names || []).map(normTitle).filter((n) => n.length >= 2))];
-    if (!names.length) continue;
+    const names = [...new Set((entry.names || []).map(normTitle).filter(Boolean))];
     const release = releaseYear(x, type);
     const wanted = Number(parsed.year) || 0;
     let sim = 0, usedYearInTitle = false, via = "";
@@ -514,6 +513,7 @@ function rankCandidates(parsed, type, pool) {
 }
 function decideMatch(parsed, ranked, opts = {}) {
   if (!ranked.length) return { match: null };
+  if (!parsed.year && normTitle(parsed.name).length < 2) return { match: null };
   const best = ranked[0];
   const second = ranked[1];
   const yearKnown = Boolean(parsed.year) && Boolean(best.release);
@@ -621,47 +621,32 @@ async function tmdbGet(env, endpoint, params = {}) {
   if (!response.ok) return fail("TMDB no respondi\xF3 correctamente (" + response.status + ").", 502);
   return response.json();
 }
+var searchResult = (x, type) => ({
+  id: x.id,
+  title: (type === "tv" ? x.name : x.title) || "",
+  year: ((type === "tv" ? x.first_air_date : x.release_date) || "").slice(0, 4),
+  description: x.overview || "",
+  poster: safeTmdbImage(x.poster_path),
+  rating: Math.round((Number(x.vote_average) || 0) * 10) / 10,
+  type
+});
 async function searchMetadata(req, env) {
   const url = new URL(req.url), raw = (url.searchParams.get("q") || "").trim(), type = url.searchParams.get("type") === "tv" ? "tv" : "movie";
-  if (raw.length < 2 || raw.length > 180) return fail("Escribe un t\xEDtulo o pega un enlace de TMDB.", 400);
-  const direct = /^(?:https?:\/\/(?:www\.)?themoviedb\.org\/(?:es(?:-[A-Z]{2})?\/)?(?:movie|tv)\/)?(\d{1,12})(?:[-/?#].*)?$/i.exec(
+  if (!raw || raw.length > 180) return fail("Escribe un t\xEDtulo o pega un enlace de TMDB.", 400);
+  const link = /^https?:\/\/(?:www\.)?themoviedb\.org\/(?:es(?:-[A-Z]{2})?\/)?(?:movie|tv)\/(\d{1,12})(?:[-/?#].*)?$/i.exec(
     raw
-  );
-  if (direct) {
-    const id = Number(direct[1]);
-    if (!Number.isSafeInteger(id) || id <= 0) return fail("ID incorrecto.", 400);
-    const info = await tmdbGet(env, type + "/" + id);
-    if (info instanceof Response) return info;
-    return json({
-      results: [
-        {
-          id: info.id,
-          title: (type === "tv" ? info.name : info.title) || "",
-          year: ((type === "tv" ? info.first_air_date : info.release_date) || "").slice(0, 4),
-          description: info.overview || "",
-          poster: safeTmdbImage(info.poster_path),
-          rating: Math.round((Number(info.vote_average) || 0) * 10) / 10,
-          type
-        }
-      ]
-    });
-  }
+  )?.[1], id = link || /^\d{1,12}$/.test(raw) && raw, byId = id && await tmdbGet(env, type + "/" + Number(id));
+  if (link) return byId instanceof Response ? byId : json({ results: [searchResult(byId, type)] });
   const parsed = parseMediaName(raw, { series: type === "tv" });
   const found = await tmdbCandidates(env, type, parsed, { exhaustive: true });
   if (found instanceof Response) return found;
-  return json({
-    parsed: { name: parsed.name, year: parsed.year },
-    results: found.ranked.slice(0, 24).map((c) => ({
-      id: c.id,
-      title: (type === "tv" ? c.item.name : c.item.title) || "",
-      year: c.release,
-      description: c.item.overview || "",
-      poster: safeTmdbImage(c.item.poster_path),
-      rating: Math.round((Number(c.item.vote_average) || 0) * 10) / 10,
-      type,
-      match: Math.round(Math.min(1, Math.max(0, c.sim)) * 100)
-    }))
-  });
+  const results = found.ranked.slice(0, 24).map((c) => ({
+    ...searchResult(c.item, type),
+    match: Math.round(Math.min(1, Math.max(0, c.sim)) * 100)
+  }));
+  if (byId && !(byId instanceof Response) && !results.some((r) => r.id === byId.id))
+    results.splice(11, 0, searchResult(byId, type));
+  return json({ parsed: { name: parsed.name, year: parsed.year }, results });
 }
 async function metadataDetails(req, env) {
   const url = new URL(req.url), type = url.searchParams.get("type") === "tv" ? "tv" : "movie";

@@ -294,6 +294,10 @@ await step('por revisar: se elige una sugerencia o se busca con otro nombre', as
   await first.locator('.admin-match:has-text("El guardián del faro")').click();
   await said('Ficha guardada: El guardián del faro');
   const second = page.locator('.admin-review', { hasText: 'grabacion_0412.mkv' });
+  // Un título de una letra se busca como cualquier otro.
+  await second.locator('input').fill('L J');
+  await second.locator('button:has-text("Buscar")').click();
+  await second.locator(':text("Sin resultados")').waitFor();
   await second.locator('input').fill('marea');
   await second.locator('button:has-text("Buscar")').click();
   await second.locator('.admin-match:has-text("Marea baja")').waitFor();
@@ -597,7 +601,7 @@ await step('«Ver en la página» abre la ficha y «Atrás» vuelve al inicio', 
   await sheet.locator('button:has-text("Ver en la página")').click();
   await page.waitForSelector('#details[open]');
   assert.match(page.url(), /peliculas\/la-ultima-estacion/);
-  assert.equal(await page.locator('#noctra-admin-dialog[open], .admin-sheet').count(), 0);
+  assert.equal(await page.locator('#noctra-admin-dialog[open], .admin-sheet[open]').count(), 0);
   await page.goBack();
   await page.waitForSelector('#details:not([open])', { state: 'attached' });
 });

@@ -22,7 +22,8 @@ export function createTmdb(titles) {
           t =>
             t.type === second &&
             (!year || t.year === year) &&
-            words.some(w => w.length > 2 && norm(t.title + ' ' + (t.original || '')).includes(w))
+            (norm(t.title) === words.join(' ') ||
+              words.some(w => w.length > 2 && norm(t.title + ' ' + (t.original || '')).includes(w)))
         );
         return Response.json({ results: found.map(t => summary(t)) });
       }
